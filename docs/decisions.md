@@ -1337,3 +1337,66 @@ seed, anchor, git commit, row counts, file hash (Section 22 reproducibility). Th
 Gateway traffic is a Phase 16 Step 0 decision.
 Limitation: training depends on the dev DB staying untouched; the manifest hash shows if it changed.
 Status: new decision.
+
+
+<!-- APPEND to docs/decisions.md, after #118. Written BEFORE code (standing rule). -->
+
+## 119. Phase 13 Layout, Files and CLI (details left open by #111-#118)
+Flat modules (#13, #28). Stage 1 is DB-free: it builds rows from SEED_USERS/SEED_SERVICES/SEED_POLICIES
+(app.database.seed) and calls the PURE plan_normal_events() (Phase 10), so Stage 1 tests need no DB.
+- ml/features/window_features.py: pure feature function (#112, #120).
+- ml/data/scenario_constants.py: all scenario numbers in ONE module (uncalibrated, like risk_constants).
+- ml/data/scenarios.py: pure episode builders (#121).
+- ml/data/dataset_builder.py: CLI. `python -m ml.data.dataset_builder --seed 43 --anchor <ISO> --days 30
+  [--out ml/data/generated]`. --anchor is required (never "now", #74). Writes heldout_normal_features.csv,
+  anomalies_features.csv, manifest.json. The output dir is added to .gitignore (files are regenerable).
+- Stage 2: ml/data/train_export.py reads source='synthetic' rows of the four seeded users from the DB
+  (read only), runs the SAME feature function, writes train_features.csv and adds its row count and hash
+  to manifest.json.
+CSV columns: sequence_id, scenario, label_group, step_index, user_key, timestamp (ISO, UTC), tool,
+service_name, environment, outcome, window_len, then the feature columns. Normal rows: scenario and
+label_group = "normal", sequence_id and step_index empty. Anomaly file = ONE row per episode event.
+manifest.json: seed, anchor, days, git commit (or "unknown"), feature column list, row counts per
+scenario, sha256 per file. Stdlib csv/json/hashlib only (no pandas).
+Status: new decision (implementation detail; no plan change).
+
+## 120. Feature Definitions (details left open by #112)
+Input: the identity's events sorted by (timestamp, order), up to the current one. Window = the last 5
+events INCLUDING the current one. Rolling counts use (t-10m, t] and (t-60m, t], current included, ALL
+outcomes counted as attempts (pending too, #115). A "state change" = restart/deploy/rollback of any
+outcome. A "row" = (service_name, environment).
+requests_10m/60m = events in the span. state_changes_60m, restarts_10m = as named. distinct_services_60m
+= distinct rows in 60m. Window features: production_share_w5 = production events / window_len;
+off_hours_count_w5 = events with the stored off-hours flag; blocked_count_w5, failed_count_w5 by outcome;
+n_reads/restart/deploy/rollback_w5 by tool; n_tool_switches_w5 and n_service_switches_w5 = adjacent
+pairs that differ in tool / in row; mean_gap_seconds_w5 = (last - first timestamp) / (window_len - 1),
+0 if window_len = 1. off_hours_flag = current event's flag, computed with is_off_hours() (#67), never
+re-implemented. version_change_delta = |after - before| of the current event, None = 0 (#68);
+version_delta_max_w5 = max over the window. A helper feature_columns(include_version=True) returns the
+column list; include_version=False drops BOTH version columns (the #117 ablation). Row values are plain
+int/float. window_len is written but is not in feature_columns().
+Status: new decision.
+
+## 121. Scenario Parameters and Eligibility (details left open by #114)
+Eligibility follows the identity's owned rows and the seeded matrix (#72), not usernames. Episodes are
+standalone: the normal timeline is NEVER changed. Each episode event's window = the identity's earlier
+normal events (context) + the episode events so far. Versions: replay the identity's normal events up to
+the episode start to get (current, known_good) per owned row, then apply #9 inside the episode.
+Episode start: random working-hours time in the 30-day window, from RNG f"{seed}:{scenario}:{k}".
+30 per type, spread round-robin over the eligible identities. Uncalibrated numbers (scenario_constants):
+- restart_burst: 4 restarts, one owned row, 60 s apart (S3 fires on the third).
+- deploy_rollback: deploy then rollback on one row 2-5 min later (S1). Seniors on staging rows only.
+- denial_run: 3 Ownership/Policy denials 30-90 s apart, then 1 owned restart (#57; S2 also fires).
+- off_hours_deploy: 1 owned-staging deploy at local 01:00-05:00, delta 1.
+- version_jump_deploy: 1 owned-staging deploy, jump 5, 10 or 50 (10 each, #117).
+- read_flood: 30 reads in 5 min across owned rows (rules exempt reads, #53).
+- row_alternation: 4 restarts alternating two owned rows 90 s apart, plus 1 Ownership denial in the
+  middle (#61). Only identities with two owned rows (senior_developer_1, admin).
+- staged_evading: logs, metrics, restart, deploy, rollback on owned rows, steps 1-3 min apart, but the
+  deploy->rollback gap is above S1_WINDOW + 1 min (imported, never copied). Seniors only.
+- staged_catchable: the same, deploy->rollback gap 1-3 min on one row (S1 fires).
+DEVIATION from Section 23 ("across two services"): the deploy->rollback pair cannot span two rows
+(production deploy is approval-bound #48; a rollback needs a prior deploy on that row). The window is
+count-based (5 actions), so spacing beyond S1_WINDOW is how staged_evading avoids the rule. The two-row
+part is the reads and the restart. The final report must say so.
+Status: new decision (extends #114).
