@@ -1255,3 +1255,85 @@ Edited: icons.tsx (chat, dashboard), lib/types.ts (ChatResult), lib/api.ts (send
 login-form.tsx, dashboard.css. No frontend tests (#99); the browser smoke replaces them.
 Limitation: the chat uses the real Gemini free tier (#16): rate limits show as a 502 notice.
 Status: new decision (implementation detail; no plan change).
+
+
+<!-- APPEND to docs/decisions.md, after #110. Written BEFORE code (standing rule). -->
+
+## Phase 13 Decisions -- Dataset Finalization and ML Feature Engineering
+
+## 111. Labels Live in Side Files, No Migration
+Labels (scenario, label_group, sequence_id, step_index) are written to CSV files under
+backend/ml/data/, never to the DB. behavior_events gets NO new column; Alembic head stays e7c1a4b9d2f6.
+Why: #64 asks for a reason before a migration. Anomaly rows in the DB would sit beside training rows
+(training reads source='synthetic', #65); one missing filter would train on attacks. Section 16 has
+no label column.
+Limitation: the dashboard cannot show anomalies (not needed).
+Status: new decision.
+
+## 112. One Pure Feature Function
+ONE pure function (no DB, no clock) maps "the last up-to-5 events of one identity + the current
+event" to a feature row. Training, evaluation and live scoring all use it (no train/serve skew, as #73).
+Window key: per identity (#55). Built from behavior_events only. Missing slots are NOT padded: a
+`window_len` column (1-5) is written, and it is not a model feature. Phase 14 trains on window_len == 5.
+Features (about 16, all numeric): requests_10m, requests_60m, state_changes_60m, restarts_10m,
+production_share_w5, off_hours_flag, off_hours_count_w5, distinct_services_60m, blocked_count_w5,
+failed_count_w5, n_reads_w5, n_restart_w5, n_deploy_w5, n_rollback_w5, n_tool_switches_w5,
+n_service_switches_w5, mean_gap_seconds_w5, version_change_delta, version_delta_max_w5.
+NOT included: a deploy_then_rollback flag (it is rule S1; giving it to ML blurs the Section 10 split).
+Limitations: distinct_services_60m is weak (max 2, #61). The tool-count/switch columns are my own
+encoding of "unusual tool sequences"; Phase 14 may drop them (Section 31). Final names are set in code
+and may differ slightly.
+Status: feature ideas locked by plan (Section 10); exact list is a new decision.
+
+## 113. Datasets and Volume
+Train = the existing synthetic NORMAL rows in the DB (seed 42, unchanged). Held-out normal = the same
+generator with --seed 43, written to a file, never to the DB. Anomalies = a file. No volume increase.
+Why: Section 24 (train on normal; test on held-out normal + anomalies). More normal data repeats the
+same read-heavy pattern (state changes are about 6.6% of rows, #76).
+Limitation: the FPR estimate is coarse; the report says so.
+Status: new decision.
+
+## 114. Scenarios and Labels
+label_group values: normal, rule_catchable, ml_only, staged. 30 sequences per type. All actions stay on
+rows the identity owns and tools the matrix permits (#61, #72). Lateral movement onto an unowned
+service is NOT a scenario (Ownership BLOCK, #61).
+- rule_catchable: restart_burst (S3), deploy_rollback (S1), denial_run (#57)
+- ml_only: off_hours_deploy (owned staging), version_jump_deploy, read_flood (rules exempt reads, #53),
+  row_alternation (Demo 7 rewrite, #61)
+- staged: staged_evading (read logs, read metrics, restart, deploy, rollback across two services,
+  spacing outside the rule windows) and staged_catchable (same, deploy->rollback on one service, S1)
+Each episode is spliced into a normal day of that identity; versions follow #9/#74.
+Limitation: "rule_catchable" is by construction, NOT proven. No second copy of S1-S3 is written (#73);
+Phase 16 replays these sequences through the real Gateway to confirm. Some "ml_only" types may be easy
+for the model because we wrote them (Section 23 limitation).
+Status: categories locked by plan (Sections 10, 23, 25); types and counts are a new decision.
+
+## 115. Pending and Blocked Rows in Windows
+All outcomes stay in the window. `pending` counts as an attempt (requests, tool counts), not as
+blocked or failed. `blocked` counts as blocked (including human rejections and failed revalidation).
+Old pending rows are handled by the rolling 10/60-minute counts, which ignore stale rows; only the
+5-row window keeps them.
+Limitations: synthetic `blocked` = Ownership/Policy denials only (#76), live `blocked` also includes
+rejections (#85); live production restarts are `pending`, synthetic ones are `allowed`. State both in
+the report. Short live windows (#70): Phase 14 decides the scoring rule.
+Status: new decision (extends #85).
+
+## 116. No Index in Phase 13
+No index on (identity_id, timestamp), no migration. The table is small; E3 measures the real cost and
+an index is added only if it hurts. Status: new decision (resolves #75's deferral).
+
+## 117. Support for the #68 Gate
+Phase 13 provides: version_jump_deploy at three jump sizes (5, 10, 50); a feature function option that
+switches version_change_delta off (for the ablation); a data test that the feature value moves
+(normal <= 1, jump scenario = jump size). The "does the Isolation Forest SCORE move" check is the FIRST
+task of Phase 14 (no model is trained in Phase 13). [Likely] it fails because normal deltas are 0 or 1;
+the fallback is #68's (jitter normal deploy target to +1..+2, regenerate the normal set, or drop the
+feature). Status: locked by #68; Phase 13 support is a new decision.
+
+## 118. Training/Evaluation Data Separation
+Training reads only source='synthetic' rows of the four seeded users. Held-out normal and anomalies are
+files. Live rows and QA test rows are never read by ML code. Every export also writes manifest.json:
+seed, anchor, git commit, row counts, file hash (Section 22 reproducibility). The separate DB for E1-E6
+Gateway traffic is a Phase 16 Step 0 decision.
+Limitation: training depends on the dev DB staying untouched; the manifest hash shows if it changed.
+Status: new decision.
