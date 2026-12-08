@@ -1431,3 +1431,30 @@ Status: new decision (extends #114).
   the module location, so the cwd does not matter). CSV: UTF-8, "\n" line ends, booleans as 0/1.
   .gitignore gets backend/ml/data/generated/. ml/features/ gets an empty __init__.py.
 Status: new decision (implementation detail; no plan change).
+
+
+<!-- APPEND to docs/decisions.md, after #122. Written BEFORE the Stage 2 code (standing rule). -->
+
+## 123. Phase 13 Stage 2 -- Training Export (details left open by #118, #119)
+ml/data/train_export.py reads behavior_events and writes train_features.csv. READ ONLY: no flush, no
+commit, no insert. Stage 2 changes no existing file except docs/decisions.md.
+- Rows: source = 'synthetic' only (#65), users = the four SEED_USERS by default (a `usernames`
+  argument exists for tests). Live rows and rows of other users are never read (#118).
+- Order: (timestamp, id). FeatureEvent: service_key = (services.service_name, behavior_events.environment),
+  off_hours = the STORED off_hours_flag, versions as stored (#66, #67). The SAME compute/features_for_all
+  path as Stage 1 builds the features (no second implementation, #112).
+- Output columns = Stage 1 CSV_COLUMNS; scenario and label_group = "normal", sequence_id and step_index
+  empty. dataset_builder's _row, _write_csv, CSV_COLUMNS and DEFAULT_OUT are imported, not copied.
+- Fails clearly: an unknown username -> ValueError; zero matching rows -> RuntimeError ("run the Phase 10
+  generator first").
+- manifest.json: if one exists in the output dir it is MERGED (every existing key kept); a "train" object is
+  added (rows, per_identity, outcomes, usernames, first_timestamp, last_timestamp) and
+  files_sha256["train_features.csv"]. If none exists a new one is created (with git_commit). The hash shows
+  if the dev DB rows changed since the export (#118).
+- CLI: `python -m ml.data.train_export [--out DIR]`, run from backend/ (like Stage 1). Opens a session,
+  never commits.
+- Tests (tests/test_ml_train_export.py): throwaway users and services (qa_gen_*), events inserted through
+  add_behavior_event from plan_normal_events; the DB export must equal the in-memory features of the SAME
+  plan (parity). They never touch the real synthetic set (#71).
+Limitation: training still depends on the dev DB staying untouched; the manifest hash is the only guard.
+Status: new decision (implementation detail; no plan change).
