@@ -219,7 +219,8 @@ def _replay(normal, user, row, start):
 def test_first_deploy_of_every_episode_starts_from_the_replayed_normal_version(eps, normal):
     checked = 0
     for ep in eps:
-        deploys = [e for e in ep.events if e.tool_name == "deploy_service"]
+        # only deploys that were really done: a BLOCKED deploy is a denial and carries no versions
+        deploys = [e for e in ep.events if e.tool_name == "deploy_service" and e.outcome == OK]
         if not deploys:
             continue
         d = deploys[0]
