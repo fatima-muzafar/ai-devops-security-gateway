@@ -1400,3 +1400,34 @@ DEVIATION from Section 23 ("across two services"): the deploy->rollback pair can
 count-based (5 actions), so spacing beyond S1_WINDOW is how staged_evading avoids the rule. The two-row
 part is the reads and the restart. The final report must say so.
 Status: new decision (extends #114).
+
+
+<!-- APPEND to docs/decisions.md, after #121. Written BEFORE the Stage 1 code (standing rule). -->
+
+## 122. Phase 13 Stage 1 -- Small Details Left Open by #119-#121
+- Tests: Stage 1 tests use no DB themselves, but tests/conftest.py has a session-scoped autouse
+  `_seed_policy_matrix` that connects to the dev DB, so the DB must be reachable to run them.
+- Episode outcome convention: a state-changing episode event is `allowed` (what the identity DID,
+  like the Phase 10 generator), not the Gateway's real answer (pending). Denials are `blocked`.
+- Episode days: full local days only, base - 1 day ... base - (days-1) days, where base = the anchor's
+  local midnight (UTC+5, #67). So days >= 2 is required (else ValueError). Work-hours start leaves a
+  2 h margin; off_hours_deploy starts 01:00-05:00 local.
+- Context: an episode event's window uses the identity's normal events with timestamp STRICTLY before the
+  episode's first event, plus the episode events so far. Later normal events are ignored.
+- Rolling counts: distinct_services_60m counts rows of ALL events in 60 min (reads too); state_changes_60m
+  and restarts_10m count attempts of any outcome. production_share_w5 and mean_gap_seconds_w5 are
+  rounded to 6 decimals. compute_features() checks only the newest history item (same user, not newer
+  than current); features_for_all() checks the whole timeline order.
+- Re-use, not copy (#73): scenarios import _permitted, _denied_pairs and READ_TOOL_WEIGHTS from
+  ml/data/generator.py; S1_WINDOW comes from risk_constants.
+- Ids and RNG: sequence_id = f"{scenario}-{k:03d}"; RNG = random.Random(f"{seed}:{scenario}:{k}");
+  identity = eligible[k % len(eligible)] in SEED_USERS order; jump size = (5, 10, 50)[k % 3];
+  step_index starts at 0.
+- Timelines (seconds from episode start): restart_burst 0/60/120/180. read_flood 30 reads, 10 s apart.
+  row_alternation restarts at 0/90/180/270 on rows A,B,A,B and the Ownership denial at 135.
+  denial_run: denial gaps 30-90 s, final restart 60 s after the third denial. Staged step gaps 60-180 s;
+  staged_evading deploy->rollback gap = S1_WINDOW + 60-360 s; staged_catchable gap 60-180 s.
+- CLI default --seed 43, --days 30 (min 2); default --out = backend/ml/data/generated (path built from
+  the module location, so the cwd does not matter). CSV: UTF-8, "\n" line ends, booleans as 0/1.
+  .gitignore gets backend/ml/data/generated/. ml/features/ gets an empty __init__.py.
+Status: new decision (implementation detail; no plan change).
