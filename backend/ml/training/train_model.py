@@ -1,0 +1,79 @@
+"""
+Phase 14 Stage 1 (decisions.md #125-#127, #132): train the Isolation Forest and calibrate the thresholds.
+
+Run from backend/:
+  python -m ml.training.train_model --version-columns yes|no
+Reads train_features.csv (seed 42, normal, from the DB export) and heldout_normal_features.csv (seed 43).
+Uses window_len == 5 rows only. The model sees NO label column and NO anomaly file.
+Writes backend/ml/models/isolation_forest.joblib and model_meta.json (git-ignored).
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from ml.data.dataset_builder import DEFAULT_OUT, NORMAL_FILE
+from ml.data.train_export import TRAIN_FILE
+from ml.training.isolation_forest import (
+    MODELS_DIR,
+    anomaly_scores,
+    build_meta,
+    calibrate_thresholds,
+    fit_model,
+    full_window_rows,
+    matrix_from_rows,
+    read_rows,
+    save_model,
+    sha256_file,
+    training_columns,
+)
+
+
+def train_and_save(train_csv: Path, heldout_csv: Path, out_dir: Path, *, include_version: bool) -> dict:
+    train_w5 = full_window_rows(read_rows(train_csv))
+    heldout_w5 = full_window_rows(read_rows(heldout_csv))
+    cols = training_columns(include_version)
+    model = fit_model(matrix_from_rows(train_w5, cols))
+    thresholds = calibrate_thresholds(anomaly_scores(model, matrix_from_rows(heldout_w5, cols)))
+    meta = build_meta(
+        include_version=include_version,
+        thresholds=thresholds,
+        train_rows=len(train_w5),
+        heldout_rows=len(heldout_w5),
+        train_csv_sha256=sha256_file(train_csv),
+        heldout_csv_sha256=sha256_file(heldout_csv),
+    )
+    return save_model(model, meta, out_dir)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="Train and calibrate the Isolation Forest (Phase 14).")
+    p.add_argument("--version-columns", choices=("yes", "no"), required=True,
+                   help="Use the two version columns? The answer comes from the #68 gate.")
+    p.add_argument("--train", type=Path, default=DEFAULT_OUT / TRAIN_FILE)
+    p.add_argument("--heldout", type=Path, default=DEFAULT_OUT / NORMAL_FILE)
+    p.add_argument("--out", type=Path, default=MODELS_DIR)
+    return p.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    try:
+        meta = train_and_save(args.train, args.heldout, args.out,
+                              include_version=args.version_columns == "yes")
+    except FileNotFoundError as exc:
+        print(f"Missing file: {exc.filename}. Run the Phase 13 dataset_builder and train_export first.")
+        return 1
+    print(f"Wrote model to {args.out}")
+    print(f"  include_version: {meta['include_version']}  features: {len(meta['feature_columns'])}")
+    print(f"  train rows (window_len == 5): {meta['train_rows']}")
+    print(f"  held-out normal rows used for thresholds: {meta['heldout_rows']}")
+    print(f"  MEDIUM threshold (p{meta['medium_percentile']}): {meta['thresholds']['medium']:.6f}")
+    print(f"  HIGH threshold   (p{meta['high_percentile']}): {meta['thresholds']['high']:.6f}")
+    print(f"  model sha256: {meta['model_sha256']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

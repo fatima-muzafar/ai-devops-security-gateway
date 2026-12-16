@@ -3,3 +3,5 @@ backend/venv/
 __pycache__/
 *.pyc
 backend/ml/data/generated/
+backend/ml/models/*.joblib
+backend/ml/models/model_meta.json
