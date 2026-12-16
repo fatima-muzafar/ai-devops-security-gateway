@@ -1458,3 +1458,99 @@ commit, no insert. Stage 2 changes no existing file except docs/decisions.md.
   plan (parity). They never touch the real synthetic set (#71).
 Limitation: training still depends on the dev DB staying untouched; the manifest hash is the only guard.
 Status: new decision (implementation detail; no plan change).
+
+<!-- APPEND to docs/decisions.md, after #123. Written BEFORE code (standing rule). -->
+
+## Phase 14 Decisions -- Isolation Forest Training, Calibration and Evaluation
+
+## 124. The #68 Gate -- Do the Version Columns Help?
+Test: train two forests on the same normal rows (with and without the two version columns,
+feature_columns(include_version=...)). Score the 90 version_jump_deploy rows (jumps 5/10/50) of
+anomalies_features.csv (seed 43). PASS = with versions, at least 80% of those rows score above the 99th
+percentile of seed-43 held-out normal scores AND the without-version run is clearly lower.
+If it FAILS: drop the version columns (include_version=False) and report the negative result.
+#68's "jitter" fallback is NOT used: [Likely] it fails too (a value outside the training range isolates no
+faster than the training maximum, so moving the maximum from 1 to 2 does not help a jump of 5), and it
+would change the normal set and its manifest hashes. No new rule for version jumps (Section 31).
+Downside: version_jump_deploy may be undetectable by ML; that is an honest result for the report.
+The gate result is written down as its own decision BEFORE the final training run.
+Status: new decision (chooses one of #68's two fallbacks; extends #117).
+
+## 125. Model File and Dependency
+No new ML dependency: scikit-learn 1.9.1, numpy, scipy, joblib are already pinned in requirements.txt
+(user-verified: scikit-learn 1.9.1 installed, Python 3.14.0).
+Files: backend/ml/models/isolation_forest.joblib and backend/ml/models/model_meta.json (feature list,
+include_version, thresholds, sklearn version, random_state, sha256 of train_features.csv and of the model).
+Both are git-ignored and rebuilt by one command (like Phase 13 files, #118). Load checks the model sha256
+against the meta file.
+Limitation: joblib is pickle; a tampered file runs code on load. The hash only catches accidental damage,
+not an attacker who can write both files. The final report MUST say so.
+Status: new decision.
+
+## 126. Training Settings
+Rows: window_len == 5 only (1828 rows of train_features.csv, #112). Columns: feature_columns(include_version
+per #124). n_estimators=200, random_state=42, other settings default, NO contamination (thresholds are set
+by us, #127), n_jobs=1. Anomaly score = -score_samples (higher = more strange). No hyperparameter search.
+Why: Section 31. Downside: settings are untuned. Status: new decision.
+
+## 127. Calibration, FPR Ceiling and Data Roles
+Three roles, so nothing is graded on data it was tuned on:
+- seed 42 normal (DB export, train_features.csv): training only.
+- seed 43 held-out normal (heldout_normal_features.csv): thresholds (and the #124 gate). window_len == 5 rows.
+- seed 44 (new, files only: python -m ml.data.dataset_builder --seed 44 --anchor 2026-10-11T00:00:00+00:00
+  --days 30 --out <backend/ml/data/generated/seed44>): the final report set (#130), normal AND anomalies.
+Anomaly labels never set a threshold. MEDIUM threshold = 98th percentile of seed-43 normal scores (ceiling:
+2% of normal rows at MEDIUM or higher). HIGH threshold = 99.5th percentile (ceiling 0.5%).
+The ceilings are targets, not guarantees; the seed-44 FPR is reported as it is.
+The 2% / 0.5% numbers are the author's choice (Section 11 Step 2 asks for "an agreed ceiling").
+Both levels route to APPROVAL_REQUIRED today (#78), so HIGH is not tuned further.
+Downside: reads are ~93% of rows, so 2% means roughly one read per week per user waits for an admin.
+Status: method locked by plan; numbers and the seed-44 set are new.
+
+## 128. Short Windows (window_len < 5)
+ML abstains: ml_risk_level = LOW with marker "ml=short_window". The model never saw such rows (#126);
+scoring them would create false HIGHs. ML can only escalate (Section 5), so abstaining never grants permission;
+rules still apply. In the evaluation (#130) these rows are KEPT and count as predicted normal.
+Downside: a new identity has no ML cover for its first 4 live actions; demos and E-runs need a warm-up of
+5 live events per user (inference reads source='live' only, #65). The report MUST say so.
+Status: new decision.
+
+## 129. Wiring Into assess_risk() -- Stage 3, With a Go/No-Go
+Wire the model in Phase 14, as the LAST stage, only after the metrics (#130) are seen and the user says go.
+Score every request that reaches the risk stage, reads included (read_flood is a read-only scenario, #114).
+Window = the user's live behavior_events + the current request (outcome treated as pending), through the same
+pure feature function (#112). Markers in risk reasons: "ml=model" (scored), "ml=short_window" (#128),
+"ml=unavailable". "ml=stub" stays only on old rows (excluded from E2, #59).
+Missing or broken model file: ml_risk_level = LOW + "ml=unavailable" + a loud warning (fail-open for ML ONLY;
+hard checks and rules stay fully enforced; ML is a supplementary signal, Section 5).
+Downside: whoever can delete the model file switches ML off; reads now cost one behavior_events query (E3 must
+measure it); the pinned history-query-count test and the tests that assert ["ml=stub"] must change. They are
+LISTED AND APPROVED before editing. Response contract unchanged (#60, #79).
+Status: new decision.
+
+## 130. Phase 14 Evaluation -- Metrics, Graphs, PNG Files (replaces the first draft)
+Test data: seed-44 normal rows = negatives; seed-44 anomaly rows = positives (positive = label_group is not
+"normal"). Predicted anomaly = ml_risk_level MEDIUM or HIGH. Short-window rows are kept as predicted normal.
+Labels are read ONLY in the evaluation script, after scoring. fit() gets only normal rows and only the
+feature_columns() columns; label columns (scenario, label_group, sequence_id, step_index) are not in that list.
+A test asserts the fit input has no label column and that training never opens the anomalies file.
+Metrics: Accuracy (TP+TN)/all, Precision TP/(TP+FP), Recall TP/(TP+FN), F1, FPR FP/(FP+TN); class counts are
+printed beside accuracy. Views: (1) ML-relevant = normal + ml_only + staged (accuracy target > 75%; this view
+is the headline); (2) all rows (includes rule_catchable, which is NOT ML evidence, #114); (3) episode-level
+detection (an episode is caught if any row is flagged) per scenario type and label_group; plus the count of
+abstained rows. Row-level recall is pessimistic by construction (early rows of an episode look normal).
+The 75% target is a goal: if missed, report the real number and do NOT tune on seed 44.
+Graphs (PNG, 200 dpi, plain matplotlib): confusion matrix (ML-relevant), metrics comparison (ML-relevant vs all
+rows), score distribution (seed-44 normal vs anomaly with the two thresholds), scenario-wise detection rate
+(9 types, coloured by label_group). Output: <generated/seed44>/figures/ + metrics.json (git-ignored).
+Files: ml/evaluation/phase14_report.py (tables) and ml/evaluation/plots.py (graphs).
+Not built: SHAP, ROC/PR curves, interactive plots, seaborn, dashboard charts.
+Limitation: synthetic data, same team wrote normal and anomalies (Section 23): all numbers are optimistic. This
+is a feature-level check, NOT E2 (E2 = rules vs rules+ML through the real Gateway, Phase 17).
+Status: new decision.
+
+## 131. matplotlib Dependency
+ONE new line in backend/requirements.txt: matplotlib, pinned to the version pip resolves on Python 3.14.0
+(recorded at Stage 2 from the user's `pip show matplotlib`; the assistant does not guess the version).
+Used only by ml/evaluation/plots.py; the Gateway and the app never import it.
+Downside: pulls in Pillow and a few small packages. Status: new decision.
