@@ -1554,3 +1554,31 @@ ONE new line in backend/requirements.txt: matplotlib, pinned to the version pip 
 (recorded at Stage 2 from the user's `pip show matplotlib`; the assistant does not guess the version).
 Used only by ml/evaluation/plots.py; the Gateway and the app never import it.
 Downside: pulls in Pillow and a few small packages. Status: new decision.
+
+<!-- APPEND to docs/decisions.md, after #131. Written BEFORE the Stage 1 code (standing rule). -->
+
+## 132. Phase 14 Stage 1 -- Gate Details, Correction of #124, Module Layout
+CORRECTS #124: it says "the 90 version_jump_deploy rows". Wrong: the scenario has 30 episodes of ONE event
+each (#121), so 30 rows (10 per jump size 5/10/50); 30 x 1 row is part of the 1710 anomaly rows. The 80% rule
+means 24 of 30 scored rows. The mistake was the assistant's (30 episodes x 3 sizes, not x 3 again).
+Gate (extends #124): per model (with / without version columns) the threshold is that model's OWN 99th
+percentile of seed-43 held-out normal scores (window_len == 5 rows). "Hit" = score >= threshold (same
+comparison as score_to_level). Only window_len == 5 jump rows are scored; the others are counted as abstained
+(#128). PASS = hits(with)/scored >= 0.80 AND round(hits(with)/scored - hits(without)/scored, 9) >= 0.30.
+"Clearly lower" = at least 30 percentage points. The 0.30 is the author's choice [Guessing]. The gate also
+prints the hit rate per jump size (read from the version_change_delta column of each row).
+Layout (flat, #13): ml/training/isolation_forest.py = library (no CLI, no dataset_builder or DB import, so
+Stage 3 can import it from the Gateway); ml/training/train_model.py = CLI; ml/training/gate_68.py = CLI.
+ml/training/__init__.py is added. Stage 1 CLIs read CSV files only (stdlib csv + numpy; no pandas) and
+write nothing except the model files.
+Library facts: Thresholds(medium, high) must satisfy medium <= high. score_to_level: score >= high -> HIGH,
+score >= medium -> MEDIUM, else LOW. Percentiles: numpy linear (default). training_columns() raises if a label
+column (sequence_id, scenario, label_group, step_index) is ever in the feature list.
+Model files (#125): load_model() reads the meta file, checks the sha256 of the model BYTES before unpickling,
+requires the same scikit-learn version as the one in meta, requires isinstance IsolationForest and
+n_features_in_ == len(feature_columns); any failure raises ModelFileError (Stage 3 maps it to "ml=unavailable",
+#129). Meta also stores sha256 of the train and held-out CSV, no timestamp (reproducible).
+train_model.py needs an EXPLICIT --version-columns yes|no (no default: the choice comes from the gate, #124).
+.gitignore gets backend/ml/models/*.joblib and backend/ml/models/model_meta.json.
+Tests: tests/test_ml_training.py, no DB of its own (conftest still needs the dev DB reachable, #122).
+Status: new decision (implementation detail; corrects a number in #124).
