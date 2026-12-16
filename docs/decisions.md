@@ -1582,3 +1582,20 @@ train_model.py needs an EXPLICIT --version-columns yes|no (no default: the choic
 .gitignore gets backend/ml/models/*.joblib and backend/ml/models/model_meta.json.
 Tests: tests/test_ml_training.py, no DB of its own (conftest still needs the dev DB reachable, #122).
 Status: new decision (implementation detail; corrects a number in #124).
+
+## 133. Phase 14 -- #68 Gate Result: Drop the Version Columns
+Gate run (user-verified output, seed-43 normal for thresholds, seed-43 anomalies, 30 version_jump_deploy rows,
+all 30 with window_len == 5):
+- with version columns: threshold (p99) 0.654461, hits 6/30 = 0.200 (jump 5: 1/10, jump 10: 2/10, jump 50: 3/10).
+- without version columns: threshold 0.640431, hits 3/30 = 0.100 (jump 5: 0/10, jump 10: 2/10, jump 50: 1/10).
+- Rule (#132): with >= 0.80 AND lift >= 0.30. Result: FAIL (0.20 and lift 0.10). As predicted in #124.
+Decision (#124): the model is trained WITHOUT version_change_delta and version_delta_max_w5
+(`--version-columns no`, 17 features). No jitter fallback, no regeneration of the normal set, no new rule.
+The two columns stay in the feature function, the CSV files and behavior_events logging; they are only not
+model inputs.
+Consequence for the report: version_jump_deploy is NOT reliably detected by the ML model, with or without the
+columns (about 10-20% at p99, 30 rows). It is reported as it is in #130, never hidden or tuned on seed 44.
+Section 10's "version change magnitude" feature therefore has no ML effect; say so in the feature-engineering
+writeup (the columns were computed and tested, then removed by an ablation).
+Limitation: 30 rows, so each hit is 3.3 points; the lift measured (0.10) is small and noisy either way.
+Status: new decision (records the gate result; applies #124).
