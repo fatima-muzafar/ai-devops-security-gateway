@@ -34,6 +34,15 @@ HIGH_PERCENTILE = 99.5
 
 LABEL_COLUMNS = ("sequence_id", "scenario", "label_group", "step_index")
 
+# Heavy-tailed count/gap columns for the optional log1p transform (decisions.md #136, #138).
+LOG1P_COLUMNS = (
+    "requests_10m",
+    "requests_60m",
+    "state_changes_60m",
+    "restarts_10m",
+    "mean_gap_seconds_w5",
+)
+
 
 class ModelFileError(Exception):
     """The model or its meta file is missing, damaged, tampered with or from another sklearn version."""
@@ -55,6 +64,7 @@ class LoadedModel:
     meta: dict
     columns: list[str]
     thresholds: Thresholds
+    log1p_columns: tuple = ()
 
 
 def training_columns(include_version: bool) -> list[str]:
@@ -81,10 +91,31 @@ def matrix_from_rows(rows: list[dict], columns: list[str]) -> np.ndarray:
     return np.array([[float(r[c]) for c in columns] for r in rows], dtype=float)
 
 
-def fit_model(X: np.ndarray, *, seed: int = RANDOM_STATE) -> IsolationForest:
+def matrix_for_model(rows: list[dict], columns: list[str], log1p_columns=()) -> np.ndarray:
+    """The ONE place where the optional log1p transform is applied (#136, #138)."""
+    X = matrix_from_rows(rows, columns)
+    for name in log1p_columns:
+        if name not in columns:
+            raise ValueError(f"log1p column {name!r} is not one of the model columns.")
+        j = columns.index(name)
+        if X.shape[0] and X[:, j].min() < 0:
+            raise ValueError(f"log1p column {name!r} has a negative value.")
+        X[:, j] = np.log1p(X[:, j])
+    return X
+
+
+def fit_model(
+    X: np.ndarray,
+    *,
+    seed: int = RANDOM_STATE,
+    n_estimators: int = N_ESTIMATORS,
+    max_samples="auto",
+) -> IsolationForest:
     if X.shape[0] == 0:
         raise ValueError("Cannot train on zero rows.")
-    return IsolationForest(n_estimators=N_ESTIMATORS, random_state=seed, n_jobs=1).fit(X)
+    return IsolationForest(
+        n_estimators=n_estimators, random_state=seed, max_samples=max_samples, n_jobs=1
+    ).fit(X)
 
 
 def anomaly_scores(model: IsolationForest, X: np.ndarray) -> np.ndarray:
@@ -130,12 +161,19 @@ def build_meta(
     train_csv_sha256: str,
     heldout_csv_sha256: str,
     seed: int = RANDOM_STATE,
+    log1p_columns=(),
+    n_estimators: int = N_ESTIMATORS,
+    max_samples="auto",
+    extra_train_csv_sha256=(),
 ) -> dict:
     return {
         "model_file": MODEL_FILE,
         "include_version": include_version,
         "feature_columns": training_columns(include_version),
-        "n_estimators": N_ESTIMATORS,
+        "n_estimators": n_estimators,
+        "max_samples": max_samples,
+        "log1p_columns": list(log1p_columns),
+        "extra_train_csv_sha256": list(extra_train_csv_sha256),
         "random_state": seed,
         "medium_percentile": MEDIUM_PERCENTILE,
         "high_percentile": HIGH_PERCENTILE,
@@ -187,10 +225,15 @@ def load_model(models_dir: Path = MODELS_DIR) -> LoadedModel:
     columns = meta.get("feature_columns")
     if not isinstance(columns, list) or model.n_features_in_ != len(columns):
         raise ModelFileError("Meta feature_columns do not match the model.")
+    log1p = meta.get("log1p_columns", [])
+    if not isinstance(log1p, list) or any(c not in columns for c in log1p):
+        raise ModelFileError("Meta log1p_columns do not match feature_columns.")
     try:
         thresholds = Thresholds(
             float(meta["thresholds"]["medium"]), float(meta["thresholds"]["high"])
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise ModelFileError(f"Bad thresholds in meta: {exc}") from exc
-    return LoadedModel(model=model, meta=meta, columns=columns, thresholds=thresholds)
+    return LoadedModel(
+        model=model, meta=meta, columns=columns, thresholds=thresholds, log1p_columns=tuple(log1p)
+    )

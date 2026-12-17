@@ -21,7 +21,7 @@ from ml.training.isolation_forest import (
     ModelFileError,
     anomaly_scores,
     load_model,
-    matrix_from_rows,
+    matrix_for_model,
     read_rows,
     score_to_level,
     sha256_file,
@@ -57,7 +57,8 @@ def _score_rows(loaded: LoadedModel, rows: list[dict]) -> tuple[list[float | Non
     scores: list[float | None] = [None] * len(rows)
     idx = [i for i, r in enumerate(rows) if _is_full(r)]
     if idx:
-        values = anomaly_scores(loaded.model, matrix_from_rows([rows[i] for i in idx], loaded.columns))
+        X = matrix_for_model([rows[i] for i in idx], loaded.columns, getattr(loaded, "log1p_columns", ()))
+        values = anomaly_scores(loaded.model, X)
         for i, v in zip(idx, values):
             scores[i] = float(v)
     levels = [RiskLevel.LOW if s is None else score_to_level(s, loaded.thresholds) for s in scores]
