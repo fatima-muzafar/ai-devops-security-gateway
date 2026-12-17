@@ -1689,3 +1689,29 @@ meta count -> 21/19). Others are possible (tests that compare exact feature rows
 before editing.
 Downside: schema change, new manifest hashes, more work, and a feature set that the Gateway must match later.
 Status: new decision (conditional).
+
+<!-- APPEND to docs/decisions.md, after #137. Written BEFORE the Stage 2b-1 code (standing rule). -->
+
+## 138. Phase 14 Stage 2b-1 -- Study Code Details Left Open by #135-#136
+Files: isolation_forest.py (additions only), phase14_report.py (one small change), NEW
+ml/evaluation/improvement_study.py, tests/test_ml_study.py. The result of the study is recorded as #139.
+isolation_forest.py: LOG1P_COLUMNS constant (the 5 columns of #136); matrix_for_model(rows, columns,
+log1p_columns=()) = matrix_from_rows + np.log1p on the named columns (a name not in columns, or a negative
+value, raises ValueError); fit_model(X, *, seed, n_estimators=200, max_samples="auto"); build_meta() gets
+log1p_columns, n_estimators, max_samples, extra_train_csv_sha256 (defaults keep today's meta values);
+LoadedModel.log1p_columns (default ()); load_model() rejects a log1p column that is not a feature column.
+phase14_report.py: _score_rows uses matrix_for_model with getattr(loaded, "log1p_columns", ()), so the study
+reuses the SAME evaluation code (#135); with () the numbers are identical to Stage 2. train_model.py and
+gate_68.py are NOT changed in this stage (the chosen variant is wired into train_model in Stage 2b-2).
+Study: V0..V4 as in #136; V2/V3/V4 use max_samples = number of training rows. Training rows = window_len == 5
+rows of the seed-42 CSV (+ the window_len == 5 rows of the seed 46-48 held-out normal files for V4). Each variant:
+thresholds = p98/p99.5 of seed-43 normal scores, then report.evaluate() on seed 45. random_state 42 everywhere.
+Selection (#135): candidates have FPR(MEDIUM+) <= 0.03 (equal is allowed); highest ML-relevant accuracy wins; an
+exact tie keeps the earlier variant (fewer changes). The printed "target met on seed 45" is information only;
+seed 44 is run ONCE after approval (Stage 2b-2).
+Safety: all input CSV files (seed 42 train, seed 43 calibration, seed 45 validation normal, extras) must have
+DIFFERENT sha256 or the study stops. V4 needs the extra files (missing file = error, never silently skipped).
+The study never writes to ml/models; it writes <seed45 dir>/study/variants.json (git-ignored) and prints a table.
+Tests: transform values, fit options, meta/load, selection rule, distinct-file guard, report with a transform,
+end to end on tiny data. No existing test changes (the Stage 2 stub has no log1p_columns, getattr covers it).
+Status: new decision (implementation detail; no plan change).
