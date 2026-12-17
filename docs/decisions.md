@@ -1715,3 +1715,26 @@ The study never writes to ml/models; it writes <seed45 dir>/study/variants.json 
 Tests: transform values, fit options, meta/load, selection rule, distinct-file guard, report with a transform,
 end to end on tiny data. No existing test changes (the Stage 2 stub has no log1p_columns, getattr covers it).
 Status: new decision (implementation detail; no plan change).
+
+<!-- APPEND to docs/decisions.md, after #138. Written BEFORE the next code (standing rule). -->
+
+## 139. Phase 14 -- Improvement Study Result (validation seed 45; user-verified output)
+Tests before the run: tests/test_ml_study.py 16 passed; full suite 590 passed.
+ML-relevant view, thresholds = p98/p99.5 of seed-43 normal per variant (accuracy / recall / FPR MEDIUM+):
+V0 0.6411 / 0.2135 / 0.0275; V1 0.6627 / 0.2631 / 0.0275; V2 0.7200 / 0.3943 / 0.0275; V3 0.7420 / 0.4390 / 0.0231;
+V4 0.8845 / 0.7709 / 0.0275 (precision 0.9560, F1 0.8536; train rows 7294; thresholds 0.563462 / 0.612322).
+By the pre-registered rule (#135) V4 is SELECTED; only V4 is above 0.75 (V2 0.72 and V3 0.742 are below).
+read_flood row flag rate V0 0.020 -> V4 0.891; episode rate 0.100 -> 1.000. Still weak: version_jump_deploy 0.167,
+off_hours_deploy 0.567 (episode and row rate); deploy_rollback (rule_catchable, not ML evidence) fell from 1.000
+(V2, V3) to 0.767 in V4. Row-level staged rates stay near 0.49 (the episode metric is lenient, #130).
+Plan C (burst features, #137) was NOT needed and is NOT built (Section 31).
+Reading [Likely, not proven]: the gain comes mostly from plan D (4x normal rows) together with max_samples = all
+rows (deeper trees resolve the sparse tail); plan A alone helped little.
+Cautions to state in the report: this is VALIDATION data, not the test result; no setting was tuned by hand; the
+extra data is more synthetic normal data from the same generator (it contains no bursts), so real-world FPR would
+be higher; FPR 0.0275 is above the 0.02 design target but inside the 0.03 ceiling; a 300-tree forest trained on
+7294 rows is much bigger than the first model: file size and scoring time are UNKNOWN and must be measured
+(E3, Stage 3).
+Next (needs the user's approval, #135): Stage 2b-2 = wire V4 into train_model.py, retrain the final model, run the
+seed-44 report ONCE, record the result as its own decision.
+Status: records a result (no plan change).
