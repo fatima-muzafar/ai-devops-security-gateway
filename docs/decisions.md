@@ -1599,3 +1599,34 @@ Section 10's "version change magnitude" feature therefore has no ML effect; say 
 writeup (the columns were computed and tested, then removed by an ablation).
 Limitation: 30 rows, so each hit is 3.3 points; the lift measured (0.10) is small and noisy either way.
 Status: new decision (records the gate result; applies #124).
+
+<!-- APPEND to docs/decisions.md, after #133. Written BEFORE the Stage 2 code (standing rule). -->
+
+## 134. Phase 14 Stage 2 -- Evaluation Report and Graphs (details left open by #130, #131)
+Versions (user-verified): matplotlib 3.11.2, numpy 2.5.3 (unchanged), pillow 13.0.0. requirements.txt gets ONE
+line, matplotlib==3.11.2 (#131); its helper packages stay unpinned (transitive). Only ml/evaluation/plots.py
+imports matplotlib, with the Agg backend (no window, files only); the Gateway never imports it.
+Files: ml/evaluation/{__init__,phase14_report,plots}.py. Run from backend/:
+  python -m ml.evaluation.phase14_report [--data-dir ml/data/generated/seed44] [--models-dir ...] [--out DIR]
+Default out = <data-dir>/figures (git-ignored): metrics.json + confusion_matrix.png, metrics_comparison.png,
+score_distribution.png, scenario_detection.png (200 dpi). Thresholds and columns come from the saved model
+(model_meta.json); the report NEVER recomputes thresholds. It refuses to run (exit 1) if the normal CSV in
+--data-dir has the same sha256 as the calibration file (seed 43) or the training file in the model meta (#127).
+Scoring: rows with window_len == 5 are scored; others abstain and count as predicted normal (#128, #130).
+Predicted anomaly = level MEDIUM or HIGH (score >= threshold, as score_to_level). Negatives in EVERY view = all
+normal rows of the data dir. Views: ml_relevant (positives = label_group ml_only + staged; the headline;
+accuracy target > 0.75, strictly) and all_rows (adds rule_catchable, NOT ML evidence, #114).
+Zero denominators give 0.0 (precision, recall, F1, FPR, accuracy). Episode detection: an episode (sequence_id)
+is caught if ANY of its rows is predicted anomaly; reported per scenario (episodes, detected, rate, rows,
+rows flagged, rows abstained) and per label_group. Also reported: FPR at MEDIUM+ and at HIGH, normal level
+counts, abstained counts, model sha256, sha256 of the two input CSVs.
+Graphs: (1) confusion matrix, ml_relevant; (2) grouped bars, five metrics, ml_relevant vs all_rows, values as
+text, dashed line at 0.75; (3) histogram of seed-44 normal scores vs ml_relevant anomaly scores (scored rows
+only) with the MEDIUM and HIGH lines; (4) horizontal bars of episode detection per scenario, coloured by
+label_group, rule_catchable labelled "not ML evidence". Every figure carries a small note: synthetic data,
+optimistic (Section 23).
+Tests (tests/test_ml_evaluation.py): metric arithmetic with exact values; a hand-built case where the score is
+the first feature column (monkeypatched scorer) so every count is known; PNG signature checks; an end-to-end
+main() on a tiny model; the same-file refusal.
+Limitation: the accuracy target is a goal; if missed, the real number is reported and nothing is tuned (#130).
+Status: new decision (implementation detail; no plan change).
