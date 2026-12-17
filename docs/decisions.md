@@ -1630,3 +1630,62 @@ the first feature column (monkeypatched scorer) so every count is known; PNG sig
 main() on a tiny model; the same-file refusal.
 Limitation: the accuracy target is a goal; if missed, the real number is reported and nothing is tuned (#130).
 Status: new decision (implementation detail; no plan change).
+
+<!-- APPEND to docs/decisions.md, after #134. Written BEFORE code (standing rule). -->
+
+## Phase 14 Accuracy Improvement Study (user requirement: ML-relevant accuracy > 75%)
+
+## 135. Why the Study, Diagnosis, Pre-Registered Protocol
+Trigger: the Stage 2 report on seed 44 gave ML-relevant accuracy 0.6305 (TP 276, FP 47, TN 1739, FN 1134). The
+75% target is a MANDATORY FYP requirement (user). 900 of the 1410 ML-relevant positives (64%) are read_flood:
+0 of 900 flagged. Arithmetic [Certain]: accuracy > 0.75 needs TP + TN >= 2398; with TN 1739 that is TP >= 659;
+the other ML-relevant rows are only 510, so read_flood must give about 380+ flagged rows (about 42% of its rows).
+Diagnosis (user-verified output): training max requests_10m = 4, flood median 16 (max 31); training min
+mean_gap_seconds_w5 = 164 s, flood median 10 s; n_reads_w5 is INSIDE the training range; flood scores min 0.343,
+p50 0.528, p90 0.562, max 0.600, all below the MEDIUM threshold 0.612. So the flood values lie beyond the
+training range (Isolation Forest treats them like the range edge, as in #133) and only about 3 of 17 features
+carry the signal.
+Protocol: variants are chosen on a NEW validation set, seed 45 (builder CLI, files only). Thresholds of every
+variant = p98 / p99.5 of seed-43 normal scores (method unchanged, #127). Seed-44 files, the evaluation code,
+the metric definitions and the 75% rule do NOT change. Selection rule, fixed now: highest ML-relevant accuracy
+on seed 45 subject to FPR (MEDIUM+) <= 3.0% on seed-45 normal; a tie goes to the variant with fewer changes.
+Seed 44 is evaluated ONCE, with the chosen variant. ALL variants, failures included, go into the report.
+NOT allowed: lower percentiles, editing seed-44/45 data or scenario constants (#121), changing the metric or
+the label views, plan E (ablation of columns; skipped by the user).
+Limits stated honestly: FPR stays near 2-3% by construction of the percentile thresholds, so any gain must come
+from recall. Normal training data has NO bursts (max 4 requests in 10 min), so a burst feature makes the flood
+look strange, but real users do burst: real-world FPR would be higher. The report MUST say so. If no variant
+passes on seed 45, the real number is reported and discussed with the supervisor; the metric is not changed.
+Status: new decision.
+
+## 136. Phase 1 Variants (no change to the feature function)
+V0 = current model (17 features, default settings) scored on seed 45 (baseline). V1 (plan A) = log1p on 5
+columns: requests_10m, requests_60m, state_changes_60m, restarts_10m, mean_gap_seconds_w5; applied inside the
+model code only, CSV files unchanged. V2 (plan B) = max_samples = number of training rows, n_estimators = 300.
+V3 = A + B. V4 (plan D) = A + B + extra normal training rows from the held-out normal files of seeds 46, 47, 48
+(window_len == 5 rows) added to the seed-42 training rows. No settings search beyond this list.
+Code (backward compatible: defaults reproduce today's model): isolation_forest.py gets log1p_columns,
+n_estimators, max_samples options; ONE helper matrix_for_model(rows, columns, log1p_columns=()) does the
+transform for training, calibration, scoring and the report; meta records log1p_columns, n_estimators,
+max_samples and the sha256 of every training file; LoadedModel gets log1p_columns (default ()).
+New ml/evaluation/improvement_study.py (CLI, reads files, trains in memory, never writes ml/models): prints a
+table per variant (ML-relevant accuracy, precision, recall, F1, FPR, thresholds, episode rate per scenario) and
+writes <seed45 dir>/study/variants.json. Not wired into the Gateway.
+Data for the study (files only, git-ignored): builder CLI with --seed N --out ml/data/generated/seedN, N = 45..48.
+Tests: new tests only (transform values, meta fields, table on tiny data). No existing test is expected to
+change; if one must, it is listed first.
+Status: new decision.
+
+## 137. Phase 2 (ONLY if no Phase 1 variant gets > 0.75 on seed 45): burst features (plan C)
+Section 31 asks for evidence before new features: the evidence is Phase 1 failing plus the #135 diagnosis.
+Two features appended to the END of FEATURE_NAMES: requests_1m = events in (t - 60 s, t] including the current
+event, all outcomes (as #120); min_gap_seconds_w5 = smallest gap between adjacent timestamps of the window,
+0 if window_len = 1. Pure, same function for training, evaluation and live (#112). Events are unchanged (same
+seeds), but every CSV (train export, seeds 43-48) must be rebuilt and the model retrained.
+Variants: V5 = best Phase 1 variant + C; V6 = V5 + D. Selection rule unchanged (#135).
+Existing tests that WILL change (approval first): tests/test_ml_features.py (19 -> 21 and 17 -> 19, about lines
+38-48); tests/test_ml_training.py (the 19/17 counts, X.shape (40, 17), n_cols=17, the (20, 17) probe and the
+meta count -> 21/19). Others are possible (tests that compare exact feature rows): I list them after reading,
+before editing.
+Downside: schema change, new manifest hashes, more work, and a feature set that the Gateway must match later.
+Status: new decision (conditional).
