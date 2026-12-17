@@ -40,6 +40,7 @@ langgraph-sdk==0.4.5
 langsmith==0.14.0
 Mako==1.4.1
 MarkupSafe==3.0.3
+matplotlib==3.11.2
 narwhals==2.26.0
 numpy==2.5.3
 orjson==3.12.0
