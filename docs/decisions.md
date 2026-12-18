@@ -1764,3 +1764,27 @@ Tests (new file only): preset drift guard; v4 train on tiny files (rows, max_sam
 equal an independent recomputation; defaults unchanged; distinct-file guard; CLI parsing; ensure_unseen with an
 extra file; main end to end; missing extra file; baseline with extras refused.
 Status: new decision (implementation detail; applies #135, #139).
+
+<!-- APPEND to docs/decisions.md, after #140. Written BEFORE the next code (standing rule). -->
+
+## 141. Phase 14 -- Final Model Result on Seed 44 (run ONCE, #135; user-verified output)
+Tests before the run: tests/test_ml_final_model.py 10 passed; full suite 600 passed.
+Model: preset v4 (log1p on 5 columns, 300 trees, max_samples = 7294 = all rows, 17 features, seed-42 rows + seed
+46-48 normal files). Thresholds from seed-43 normal: MEDIUM 0.563462, HIGH 0.612322 (identical to the study V4
+line, so the build is reproducible). Model file 36.1 MB; load 0.23 s; scoring ONE row: median 21.7 ms, p95 31.9 ms
+(200 held-out rows, one call each, n_jobs=1, without the feature computation). E3 / Stage 3 must add these costs.
+ML-relevant view (1410 positives, 1786 negatives): TP 1056, FP 65, TN 1721, FN 354. Accuracy 0.8689 (target > 0.75:
+MET), precision 0.9420, recall 0.7489, F1 0.8345, FPR 0.0364. All rows (adds rule_catchable): accuracy 0.8584,
+precision 0.9517, recall 0.7485, F1 0.8380. Baseline V0 (Stage 2): accuracy 0.6305, recall 0.1957, F1 0.3185,
+FPR 0.0263 (its figures are kept in seed44/figures_v0_baseline).
+FPR: MEDIUM+ 0.0364 (54 MEDIUM + 11 HIGH of 1786), HIGH 0.0062. This is ABOVE the 0.03 ceiling that was used to choose
+the variant and above the 0.02 design target (seed 45 gave 0.0275). The p98 threshold rests on 1878 rows, so the FPR
+moves by about one point between seeds. Reported as it is; NO retraining or threshold change (#135).
+Episodes caught (rows flagged): read_flood 30/30 (775/900), row_alternation 30/30 (120/150), staged_evading 30/30
+(71/150), staged_catchable 30/30 (71/150), denial_run 30/30, restart_burst 30/30, deploy_rollback 26/30,
+off_hours_deploy 14/30, version_jump_deploy 5/30. Group ml_only 79/120, staged 60/60, rule_catchable 86/90.
+For the report: synthetic data written by us (Section 23); the normal data has no bursts; the episode metric is
+lenient (about half of the staged rows are flagged); version_jump_deploy is not detected (#133); the FPR is above the
+ceiling; about 1 in 27 normal requests would need an approval once the model is wired in.
+The four PNG files were checked by eye by the user (not seen by the assistant).
+Status: records the final Phase 14 evaluation figure (no plan change).
