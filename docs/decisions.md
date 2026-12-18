@@ -1788,3 +1788,58 @@ lenient (about half of the staged rows are flagged); version_jump_deploy is not 
 ceiling; about 1 in 27 normal requests would need an approval once the model is wired in.
 The four PNG files were checked by eye by the user (not seen by the assistant).
 Status: records the final Phase 14 evaluation figure (no plan change).
+
+<!-- APPEND to docs/decisions.md, after #141. Written BEFORE the Stage 3 code (standing rule). -->
+
+## Phase 14 Stage 3 -- Wiring the Model Into the Gateway (user said GO on #129)
+
+## 142. Wiring Architecture (extends #129; keeps #38 flat layout)
+New app/gateway/ml_scoring.py: MlAssessment(level, reasons), class MlScorer, dependency get_ml_scorer() (one
+process-wide scorer). assess_risk() gets ONE optional parameter ml: MlAssessment | None = None; None = today's stub
+(LOW + "ml=stub"), so every direct assess_risk() test stays valid. pipeline.evaluate(db, req, *, ml_scorer=None,
+now=None) and handle_tool_request(db, mcp_client, req, ml_scorer=None): after the Policy stage passes, the scorer
+runs (if given) and its result goes to assess_risk(); `now` = the pipeline start instant, the same one used for the
+behavior event (#70). api/gateway.py adds Depends(get_ml_scorer) and passes it on. final = max(rule, ml) is
+unchanged (Section 11 Step 3); decide_from_risk() is unchanged. Revalidation and approvals do NOT score again (#84).
+tests/conftest.py gets an autouse override get_ml_scorer -> None, so existing HTTP tests keep the stub.
+Status: new decision (implementation detail; no plan change).
+
+## 143. Live Window and Features (uses #55, #65, #112, #115, #120)
+Scored: every request that reaches the risk stage, reads included (#129). History = the identity's source='live'
+behavior_events (identity_id = user id): the last 4 earlier events (any age) UNION the events newer than now - 60
+minutes, found with 2 queries joined to services and tools, merged by id, sorted (timestamp, id). FeatureEvents use
+the stored outcome, the stored off_hours_flag and the stored versions; user_key = str(user id). The CURRENT event:
+outcome PENDING (the result is not known yet; a train/serve skew, #115), off_hours = is_off_hours(now) (#67),
+versions None. Features come from the SAME pure compute_features() (#112). window_len < 5 -> LOW + "ml=short_window"
+(#128). Otherwise X = matrix_for_model(row, columns, log1p_columns), score = -score_samples, level = score_to_level().
+Cost per request: 2 queries + about 22 ms for the model (#141); E3 must measure the real total.
+Status: new decision.
+
+## 144. Model Loading and Failure Behavior (extends #129)
+The model is loaded lazily on first use, once per process, under a lock (about 0.23 s, 36 MB). load_model() failure
+(missing file, wrong sha256, other sklearn version, ...) -> LOW + "ml=unavailable" + a warning; the load is retried at
+most every 60 s (monotonic clock), not on every request. An exception while scoring -> LOW + "ml=error" + a warning.
+Both are fail-open for the ML signal ONLY: authentication, validation, ownership, policy and rule risk are untouched,
+and ML can never grant anything (it only raises the level, Section 5). Limits: someone who can delete or damage the
+model file switches ML off (a visible marker and a log line remain); no preload at startup (main.py stays pure
+bootstrap, #25), so the first request pays the load; a database error inside the scorer is not rolled back there
+(the next query then fails and the request ends in HTTP 500, fail closed) [Guessing].
+Status: new decision.
+
+## 145. Markers and Reasons (extends #59, #79)
+risk_assessments.reasons = rule conditions + the ML entries. Scored: "ml_anomaly:medium" or "ml_anomaly:high" (only
+when the level is above LOW), then "ml=model" and "ml_score=0.5123" (4 decimals). Other cases: "ml=short_window",
+"ml=unavailable", "ml=error"; no scorer given: "ml=stub" (unchanged; old rows keep it and stay out of E2, #59).
+Only rows with "ml=model" are valid ML evidence for E2; rows with the other markers are excluded or reported apart.
+Reasons are admin-only (#79); NO score, level or ML field appears in any Gateway response (#60); APPROVAL_REASON stays
+generic. Status: new decision.
+
+## 146. Tests for Stage 3
+New tests/test_ml_scoring.py: window building (last 4 + 60-minute rule, merge, order, live-only, other users
+ignored); parity with compute_features on the same events; level mapping with a fake loaded model; short window;
+unavailable (retry after 60 s, not before); scoring error; assess_risk with an MlAssessment (max, marker, reasons);
+pipeline wiring: ML MEDIUM on a LOW-rule read -> APPROVAL_REQUIRED (then approve -> executed); ML LOW cannot lower a
+rule MEDIUM/HIGH; evaluate() stays read-only; exactly 2 extra queries; response keys unchanged; the stub path is
+unchanged when no scorer is given. Existing tests: ONLY tests/conftest.py changes (one added autouse fixture). All
+other existing tests stay as they are by design (assess_risk default and scorer default are the stub).
+Status: new decision.
