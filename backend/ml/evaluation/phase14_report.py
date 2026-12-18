@@ -143,6 +143,8 @@ def ensure_unseen(meta: dict, normal_csv: Path) -> None:
         raise ValueError("The normal CSV is the calibration file (seed 43); use unseen data (seed 44).")
     if digest == meta.get("train_csv_sha256"):
         raise ValueError("The normal CSV is the training file; use unseen data (seed 44).")
+    if digest in meta.get("extra_train_csv_sha256", []):
+        raise ValueError("The normal CSV is an extra training file; use unseen data (seed 44).")
 
 
 def format_report(result: dict) -> str:
