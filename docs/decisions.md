@@ -1738,3 +1738,29 @@ be higher; FPR 0.0275 is above the 0.02 design target but inside the 0.03 ceilin
 Next (needs the user's approval, #135): Stage 2b-2 = wire V4 into train_model.py, retrain the final model, run the
 seed-44 report ONCE, record the result as its own decision.
 Status: records a result (no plan change).
+
+<!-- APPEND to docs/decisions.md, after #139. Written BEFORE the Stage 2b-2 code (standing rule). -->
+
+## 140. Phase 14 Stage 2b-2 -- Final Model = V4 (details left open by #135, #136, #139)
+Scope: build V4 as the saved model and run the seed-44 report ONCE. Files: train_model.py, phase14_report.py
+(one added check), tests/test_ml_final_model.py (new). No change to the feature function, the thresholds method,
+the metrics, the seed-44 files or any existing test file.
+train_model.train_and_save() gets keyword options log1p_columns, n_estimators, max_samples_all, extra_train_csvs,
+preset; the DEFAULTS reproduce Stage 1 exactly (the Stage 1 tests stay valid). Training rows = window_len == 5
+rows of the seed-42 CSV + the same rows of every extra CSV; max_samples = number of training rows when
+max_samples_all; training and calibration use matrix_for_model (#138). Meta also stores "preset".
+CLI: --preset baseline|v4 (default baseline, so the old command still works; the output and the meta always show
+the preset) and --extra-dirs. PRESETS["v4"] = log1p on the 5 columns, 300 trees, max_samples_all, extra files
+generated/seed46, seed47, seed48 / heldout_normal_features.csv (default for v4). Extra files with the baseline
+preset are refused. A test compares PRESETS["v4"] with improvement_study V4 (drift guard); train_model does NOT
+import the study module.
+Guards: all training and calibration CSVs must have DIFFERENT sha256 (else ValueError). phase14_report.ensure_unseen
+also refuses a normal CSV that equals one of the extra training files in the meta.
+Output: overwrites backend/ml/models/ (git-ignored; the old model is regenerable). The CLI prints the model file
+size. Scoring time of one row is measured with a throwaway snippet (not committed) for E3 / Stage 3.
+Final run protocol (#135): train --preset v4 -> phase14_report on seed 44 ONCE -> record the result as #141. If the
+seed-44 accuracy is below 0.75 it is reported as it is; NO retraining, no new variant, no threshold change.
+Tests (new file only): preset drift guard; v4 train on tiny files (rows, max_samples, trees, meta, load); thresholds
+equal an independent recomputation; defaults unchanged; distinct-file guard; CLI parsing; ensure_unseen with an
+extra file; main end to end; missing extra file; baseline with extras refused.
+Status: new decision (implementation detail; applies #135, #139).
