@@ -19,6 +19,8 @@ Phase 8 Stage 2 additions (decisions.md #49, #51):
 - `make_user(username, role)`: throwaway user with a random argon2 password,
   removed (with its audit rows) in teardown.
 
+Phase 14 Stage 3 addition (decisions.md #142, #146): autouse override get_ml_scorer -> None (the stub path).
+
 Phase 8 Stage 3 addition (decisions.md #49, #52):
 - session-scoped autouse `seed_policies`: the Policy stage reads the real
   `policies` table; reconciling it to the matrix converges to the same set.
@@ -38,6 +40,7 @@ from app.database.models import (
 from app.database.seed import seed_policies
 from app.gateway.auth import hash_password, issue_token
 from app.gateway.mcp_client import McpClient, get_mcp_client
+from app.gateway.ml_scoring import get_ml_scorer
 from app.main import app
 
 
@@ -59,6 +62,14 @@ def _wire_mcp_seam(monkeypatch):
     app.dependency_overrides[get_mcp_client] = lambda: McpClient(mcp_http, token=token)
     yield token
     app.dependency_overrides.pop(get_mcp_client, None)
+
+
+@pytest.fixture(autouse=True)
+def _wire_ml_scorer_off():
+    """Phase 14 Stage 3 (#142, #146): HTTP tests keep the ml=stub path; tests that want ML override this."""
+    app.dependency_overrides[get_ml_scorer] = lambda: None
+    yield
+    app.dependency_overrides.pop(get_ml_scorer, None)
 
 
 @pytest.fixture(autouse=True)

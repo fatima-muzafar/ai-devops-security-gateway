@@ -19,7 +19,8 @@ behavior event, and never calls MCP. Approval and execution live in app/approval
 Phase 10: after the final outcome (and after the audit commit) a behavior_events row is written
 by gateway/behavior_log.py in its OWN commit, fail-open (decisions.md #69, #70).
 
-Not here (still deferred): ML.
+Phase 14 Stage 3 (#142-#147): after every Step 1 stage passed, an optional MlScorer (gateway/ml_scoring.py)
+adds the ML risk level to assess_risk(); with no scorer the stub is used. The decision logic is unchanged.
 """
 import logging
 from dataclasses import dataclass, field
@@ -73,7 +74,7 @@ class Verdict:
     state_snapshot: dict | None = None  # set only when APPROVAL_REQUIRED (#80, #81)
 
 
-def evaluate(db: Session, req: GatewayRequest) -> Verdict:
+def evaluate(db: Session, req: GatewayRequest, *, ml_scorer=None, now: datetime | None = None) -> Verdict:
     ident = resolve_identity(db, req.token, req.user_id, req.agent_id)
     resolved: dict[str, Any] = {"user_id": ident.user_id, "agent_id": ident.agent_id}
     if ident.block_reason:
@@ -106,6 +107,16 @@ def evaluate(db: Session, req: GatewayRequest) -> Verdict:
         return Verdict(Decision.BLOCK, policy.block_reason, **resolved)
 
     # Every Step 1 stage passed: compute risk (read-only), then map it to a decision (#78).
+    ml = None
+    if ml_scorer is not None:  # #142: ML can only raise the level (max in assess_risk); never scored for a BLOCK
+        ml = ml_scorer.score(
+            db,
+            user_id=ident.user.id,
+            tool_name=req.tool,
+            service_name=args.service_name,
+            environment=args.environment,
+            now=now,
+        )
     risk = assess_risk(
         db,
         user_id=ident.user.id,
@@ -114,6 +125,7 @@ def evaluate(db: Session, req: GatewayRequest) -> Verdict:
         environment=args.environment,
         service_id=service.service_id,
         requires_approval=policy.requires_approval,
+        ml=ml,
     )
     decision = decide_from_risk(risk.final_risk_level, policy.requires_approval)
     if decision is Decision.APPROVAL_REQUIRED:
@@ -125,9 +137,9 @@ def evaluate(db: Session, req: GatewayRequest) -> Verdict:
     return Verdict(decision, None, risk=risk, requires_approval=policy.requires_approval, **resolved)
 
 
-def handle_tool_request(db: Session, mcp_client, req: GatewayRequest) -> dict[str, Any]:
+def handle_tool_request(db: Session, mcp_client, req: GatewayRequest, ml_scorer=None) -> dict[str, Any]:
     started_at = datetime.now(timezone.utc)  # #70: the event timestamp, captured at pipeline start
-    verdict = evaluate(db, req)
+    verdict = evaluate(db, req, ml_scorer=ml_scorer, now=started_at)
 
     # One audit INSERT, committed BEFORE any MCP call (#35). A duplicate
     # request_id raises DuplicateRequestError here, before MCP is reachable.

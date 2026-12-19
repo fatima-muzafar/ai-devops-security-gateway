@@ -23,6 +23,7 @@ from app.api.deps import get_bearer_token
 from app.database.base import get_db
 from app.gateway.audit import DuplicateRequestError
 from app.gateway.mcp_client import get_mcp_client
+from app.gateway.ml_scoring import get_ml_scorer
 from app.gateway.pipeline import ExecutionFailedError, GatewayRequest, handle_tool_request
 
 router = APIRouter()
@@ -46,6 +47,7 @@ def gateway_tool_request(
     payload: ToolRequestIn,
     db: Session = Depends(get_db),
     mcp_client=Depends(get_mcp_client),
+    ml_scorer=Depends(get_ml_scorer),
     token: str | None = Depends(get_bearer_token),
 ):
     req = GatewayRequest(
@@ -58,7 +60,7 @@ def gateway_tool_request(
         token=token,
     )
     try:
-        return handle_tool_request(db, mcp_client, req)
+        return handle_tool_request(db, mcp_client, req, ml_scorer=ml_scorer)
     except DuplicateRequestError as exc:
         raise HTTPException(
             status_code=409,

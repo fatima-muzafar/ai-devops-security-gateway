@@ -10,6 +10,7 @@ counts itself. Windows are wall-clock on `created_at`; the lower bound is inclus
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
@@ -17,6 +18,9 @@ from sqlalchemy.orm import Session
 from app.database.enums import Decision, Environment, ExecutionStatus, RiskLevel, Sensitivity
 from app.database.models import SecurityRequest, Tool
 from app.gateway import risk_constants as C
+
+if TYPE_CHECKING:  # the rule engine must not import scikit-learn (#147)
+    from app.gateway.ml_scoring import MlAssessment
 
 # Condition ids recorded in risk_assessments.reasons.
 COND_PRODUCTION_MEDIUM = "production_targeting:medium"
@@ -137,15 +141,20 @@ def assess_risk(
     service_id: int,
     requires_approval: bool = False,
     now: datetime | None = None,
+    ml: "MlAssessment | None" = None,
 ) -> RiskEvaluation:
     now = now or datetime.now(timezone.utc)
     is_production = environment is Environment.PRODUCTION
-    ml = ml_risk_level_stub()
+    # #142/#147: ml=None keeps the old stub (LOW + "ml=stub"); an MlAssessment replaces it.
+    if ml is None:
+        ml_level, ml_reasons = ml_risk_level_stub(), [MARKER_ML_STUB]
+    else:
+        ml_level, ml_reasons = ml.level, list(ml.reasons)
 
     # #53: reads are LOW and exempt from every condition (no history queries at all).
     if tool_name not in STATE_CHANGING_TOOLS:
         return RiskEvaluation(
-            RiskLevel.LOW, ml, max_level(RiskLevel.LOW, ml), is_production, [MARKER_ML_STUB]
+            RiskLevel.LOW, ml_level, max_level(RiskLevel.LOW, ml_level), is_production, ml_reasons
         )
 
     levels: list[RiskLevel] = [RiskLevel.LOW]  # owned, permitted staging change = LOW
@@ -180,5 +189,5 @@ def assess_risk(
 
     rule = max_level(*levels)
     return RiskEvaluation(
-        rule, ml, max_level(rule, ml), is_production, reasons + [MARKER_ML_STUB]
+        rule, ml_level, max_level(rule, ml_level), is_production, reasons + ml_reasons
     )
