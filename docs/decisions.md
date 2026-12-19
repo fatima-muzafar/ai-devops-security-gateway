@@ -1843,3 +1843,22 @@ rule MEDIUM/HIGH; evaluate() stays read-only; exactly 2 extra queries; response 
 unchanged when no scorer is given. Existing tests: ONLY tests/conftest.py changes (one added autouse fixture). All
 other existing tests stay as they are by design (assess_risk default and scorer default are the stub).
 Status: new decision.
+
+<!-- APPEND to docs/decisions.md, after #146. Written BEFORE the Stage 3 code (standing rule). -->
+
+## 147. Phase 14 Stage 3 -- Small Details Left Open by #142-#146
+MlAssessment is defined in ml_scoring.py (#142); risk.py imports it only under TYPE_CHECKING (it reads .level and
+.reasons), so the rule engine does not import scikit-learn. MlScorer(models_dir=MODELS_DIR, loader=load_model,
+clock=time.monotonic): loader and clock are injectable for tests; get_ml_scorer() returns one lazily created scorer.
+score(db, *, user_id, tool_name, service_name, environment, now=None) -> MlAssessment; it never raises.
+History: only events with timestamp <= now are used (a later event is ignored, never an error); the tail query takes
+the 4 newest (timestamp desc, id desc); the recent query takes timestamp > now - LONG_SPAN; merged by event id and
+sorted (timestamp, id). An unavailable model costs 0 queries; a scored request costs exactly 2.
+Order inside score(): model first (unavailable -> marker), then history, then the short-window check, then scoring.
+Reason order: ["ml_anomaly:medium" | "ml_anomaly:high" (only above LOW), "ml=model", "ml_score=<4 decimals>"].
+assess_risk(..., ml=None): None gives exactly the old stub result; with an MlAssessment the ML reasons replace
+["ml=stub"] at the END of the reason list (rule conditions first). The reads' early return stays (no history queries).
+pipeline: the scorer runs only after the Policy stage passed (every Step 1 stage), so a BLOCK never scores; scoring
+and the audit write use the same pipeline-start instant (#70). Approval execution and revalidation never score (#84).
+Tests: the scorer tests use a fake model object (score_samples returns a fixed value) and real behavior_events rows of
+a throwaway user; live rows are removed in teardown. Status: new decision (implementation detail; no plan change).
