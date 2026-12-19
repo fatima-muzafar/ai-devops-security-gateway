@@ -1862,3 +1862,46 @@ pipeline: the scorer runs only after the Policy stage passed (every Step 1 stage
 and the audit write use the same pipeline-start instant (#70). Approval execution and revalidation never score (#84).
 Tests: the scorer tests use a fake model object (score_samples returns a fixed value) and real behavior_events rows of
 a throwaway user; live rows are removed in teardown. Status: new decision (implementation detail; no plan change).
+
+<!-- APPEND to docs/decisions.md, after #147. Written BEFORE the Stage 3b code (standing rule). -->
+
+## Phase 14 Stage 3b -- Findings of the Close-Out Smoke Test
+
+## 148. Stale History: the Live Window Ignores Events Older Than 24 Hours
+Evidence (user-verified smoke, real uvicorn, real V4 model): junior_developer_1 had 5 old live events; the FIRST
+single read already scored 0.6923 = HIGH and went to APPROVAL_REQUIRED. The user's last 4 live events are dated
+2026-10-11, 2026-10-30, 2026-11-02 and 2026-11-07 (printed), so the window spans weeks. The training maximum of
+mean_gap_seconds_w5 is 19,880 s, i.e. a window span of about 22.1 hours (4 gaps); a span of weeks is far outside
+the training range, where the forest cannot tell "very odd" from "edge" (#133). The offline FPR cannot show this:
+the synthetic normal data never has gaps longer than a night. [Likely, not printed] mean_gap_seconds_w5 is about
+1.5 million s here; the feature values were not shown because the model file was still renamed.
+Change: load_history() takes the 4 newest events only if timestamp > now - WINDOW_MAX_AGE (24 h, a constant in
+ml_scoring.py, a round number just above the 22.1 h training maximum; the exact value is the author's choice
+[Guessing]). The 60-minute query is unchanged. Fewer than 4 fresh events -> window_len < 5 -> the existing
+"ml=short_window" abstention (#128); NO new marker and NO extra query (still exactly 2).
+Limits: after more than 24 h without activity (a weekend is about 63 h) ML abstains for the next 4 requests of that
+identity; waiting a day switches ML off for a short time (rules and policy still apply, ML only ever escalates).
+Status: new decision (fixes a train/serve gap found by the smoke test; extends #143).
+
+## 149. ML_SCORING_ENABLED Switch
+get_ml_scorer() reads the environment variable ML_SCORING_ENABLED at REQUEST time (like the other secrets). Unset,
+empty, 1, true, yes or on -> the scorer (default: ON). 0, false, no or off (any case) -> None, i.e. the stub path with
+the marker "ml=stub" (#59). Any other value -> ON plus a warning (ML can only escalate, so ON is the safe side).
+Uses: E2 compares rules with rules + ML on the same traffic; demos of earlier phases without ML; emergency off.
+Rows with "ml=stub" are not ML evidence (#145). Limit: whoever can set the variable can switch ML off, like deleting
+the model file (#144). backend/.env.example gets the key with an empty value.
+Status: new decision.
+
+## 150. Stage 3b Tests and Smoke Result
+New tests only (tests/test_ml_scoring.py is NOT edited; a new file tests/test_ml_scoring_3b.py): events older than 24 h
+are ignored and the cut is strict (an event exactly 24 h old is out); events newer than that stay; a user whose only
+events are weeks old gets "ml=short_window"; still exactly 2 SELECTs; the switch for every accepted value, the
+unknown value and the default. Existing tests do not change (their old events are at most 5 hours old).
+Smoke result before 3b (user-verified): 8 reads 0.5 s apart and 30 reads back to back were ALL APPROVAL_REQUIRED
+(38 of 38, ML only; rule level LOW for every read; final = max(rule, ml) everywhere); the burst scores saturate at
+0.6392 (values beyond the training range score the same); first request 923 ms (model load), others median 90.4 ms
+and max 143.4 ms client-side with HTTP; no Gateway response showed a risk or score field; with model_meta.json
+missing, a read was ALLOWED with ml=unavailable and a warning (fail-open verified); cleanup deleted 39 rows.
+For the report: the bursts that the synthetic normal data never contains (more than about 4 requests in 10 min) are
+flagged even for a human; demos must pace requests or use ML_SCORING_ENABLED=off.
+Status: records a result; the 3b code follows after approval.
