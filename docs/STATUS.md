@@ -85,7 +85,7 @@ Decisions #1-#150 locked.
 - Phase 14 -- Isolation Forest Training, Calibration, Evaluation and Gateway Wiring
   - Step 0 -- decisions #124-#131 (the #68 gate, model file and dependency, training settings,
     calibration and FPR ceiling with a seed-44 test set, short windows, wiring with a go/no-go, evaluation
-    metrics and four PNG graphs, matplotlib)
+    metrics and four PNG graphs, matplotlib); commit `f8b0c8a`
   - Stage 1 -- ml/training/{isolation_forest,train_model,gate_68}.py, 35 tests; #132 (corrects the row count in
     #124: 30 jump rows, not 90); #133 records the gate result (FAIL, version columns dropped); commits
     `c9adebe` (docs #132), `fddd8a3` (code), `85c74f1` (docs #133)
@@ -93,15 +93,15 @@ Decisions #1-#150 locked.
     `5bb81c5` (docs), `331034d` (code). Result on seed 44: accuracy 0.6305 (target NOT met)
   - Accuracy improvement study -- decisions #135-#137 (pre-registered protocol, seed-45 validation set,
     variants V0-V4, conditional plan C), commit `de1866e`; Stage 2b-1 improvement_study.py + 16 tests (#138);
-    result #139 (V4 selected on seed 45: 0.8845); Stage 2b-2 train_model --preset v4 + 10 tests (#140);
-    final seed-44 run once: accuracy 0.8689, recorded as #141
+    commits `dedd583` (docs), `dcdbd81` (code); result #139 (V4 selected on seed 45: 0.8845), commit `aa96632`;
+    Stage 2b-2 train_model --preset v4 + 10 tests (#140), commits `2df758a` (docs), `9f3c262` (code);
+    final seed-44 run once: accuracy 0.8689, recorded as #141, commit `cdef166`
   - Stage 3 -- app/gateway/ml_scoring.py, assess_risk(ml=...), pipeline/route wiring, conftest fixture,
-    29 tests (#142-#147); commits `f664cdd` (docs #147), `4d40810` (code)
+    29 tests (#142-#147); commits `8c2462c` (docs #142-#146), `f664cdd` (docs #147), `4d40810` (code)
   - Stage 3b -- found by the smoke test: 24-hour window age limit (#148) and ML_SCORING_ENABLED (#149),
-    18 tests (#150); commit `9292191`
+    18 tests (#150); commits `b06819c` (docs #148-#150), `9292191` (code)
   - Close-out -- smoke (real uvicorn, real model, DB query; user-verified) passed twice (before and after 3b);
-    this file. (Commit hashes of Stage 2b-1/2b-2 and of the docs commits #134-#141, #142-#146, #148-#150 were
-    not pasted to the assistant; see `git log`.)
+    STATUS.md updated in `01811ef`; the hashes in this block were completed from the user's `git log`.
 
 ## Current Repo State
 - Last verified commit: `9292191` (Phase 14 Stage 3b, the last code commit).
