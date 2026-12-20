@@ -14,10 +14,11 @@ score() is read-only: it executes SELECT statements only and never raises.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -46,6 +47,10 @@ COND_ML_HIGH = "ml_anomaly:high"
 
 RETRY_AFTER_SECONDS = 60.0  # #144: a failed model load is retried at most this often
 HISTORY_TAIL = WINDOW_N - 1  # the 4 events before the current one
+WINDOW_MAX_AGE = timedelta(hours=24)  # #148: older events are not part of the window (training max span: 22.1 h)
+
+_OFF_VALUES = frozenset({"0", "false", "no", "off"})
+_ON_VALUES = frozenset({"", "1", "true", "yes", "on"})
 
 
 @dataclass(frozen=True)
@@ -64,11 +69,11 @@ def _base_query(user_id: int):
 
 
 def load_history(db: Session, user_id: int, now: datetime) -> list[FeatureEvent]:
-    """The identity's LIVE events up to `now`, oldest first: the 4 newest plus everything newer than 60 minutes
-    (#143). Exactly 2 SELECT statements."""
+    """The identity's LIVE events up to `now`, oldest first: the 4 newest that are NOT older than 24 hours (#148)
+    plus everything newer than 60 minutes (#143). Exactly 2 SELECT statements."""
     base = _base_query(user_id)
     tail = db.execute(
-        base.where(BehaviorEvent.timestamp <= now)
+        base.where(BehaviorEvent.timestamp <= now, BehaviorEvent.timestamp > now - WINDOW_MAX_AGE)
         .order_by(BehaviorEvent.timestamp.desc(), BehaviorEvent.id.desc())
         .limit(HISTORY_TAIL)
     ).all()
@@ -164,9 +169,21 @@ _scorer: MlScorer | None = None
 _scorer_lock = threading.Lock()
 
 
-def get_ml_scorer() -> MlScorer:
-    """FastAPI dependency: one process-wide scorer, created on first use (#142)."""
+def ml_scoring_enabled() -> bool:
+    """#149: ML_SCORING_ENABLED, read at request time. Unknown values keep ML ON (ML can only escalate)."""
+    raw = (os.getenv("ML_SCORING_ENABLED") or "").strip().lower()
+    if raw in _OFF_VALUES:
+        return False
+    if raw not in _ON_VALUES:
+        logger.warning("Unknown ML_SCORING_ENABLED value %r; ML scoring stays ON.", raw)
+    return True
+
+
+def get_ml_scorer() -> MlScorer | None:
+    """FastAPI dependency: one process-wide scorer, created on first use (#142); None when the switch is off (#149)."""
     global _scorer
+    if not ml_scoring_enabled():
+        return None
     if _scorer is None:
         with _scorer_lock:
             if _scorer is None:
