@@ -1,12 +1,14 @@
 # Security Gateway FYP -- Project Status
 
 ## Current Phase
-Current Phase: Phase 13 COMPLETE -- dataset finalization and ML feature engineering: one pure feature
-function (N = 5 window per identity), a held-out normal set, 9 labelled anomaly scenario types
-(270 episodes), a read-only training export, CSV files + manifest. NO model is trained yet (Phase 14).
-No Gateway, DB-schema or migration change.
-Next: Phase 14 (Isolation Forest training and calibration).
-Decisions #1-#123 locked.
+Current Phase: Phase 14 COMPLETE -- Isolation Forest training, calibration, evaluation and wiring into the
+Gateway risk stage. Final model = variant V4 (log1p on 5 columns, 300 trees, max_samples = all 7294 rows,
+17 features, no version columns): ML-relevant accuracy 0.8689 on the unseen seed-44 data (target > 0.75 MET,
+baseline was 0.6305), FPR(MEDIUM+) 0.0364 (above the 0.03 ceiling, reported as it is). The model is scored on
+every request that reaches the risk stage (live window per identity, 24-hour age limit, switch
+ML_SCORING_ENABLED). No migration; 11 tables; Alembic head still e7c1a4b9d2f6.
+Next: Phase 15 (decision thresholds and precedence validation).
+Decisions #1-#150 locked.
 
 ## Completed
 - Phase 1 -- Project setup and repository structure
@@ -80,27 +82,51 @@ Decisions #1-#123 locked.
     `af880bd` (code)
   - Close-out -- smoke (CLI + DB, user-verified) passed; this file
 
+- Phase 14 -- Isolation Forest Training, Calibration, Evaluation and Gateway Wiring
+  - Step 0 -- decisions #124-#131 (the #68 gate, model file and dependency, training settings,
+    calibration and FPR ceiling with a seed-44 test set, short windows, wiring with a go/no-go, evaluation
+    metrics and four PNG graphs, matplotlib)
+  - Stage 1 -- ml/training/{isolation_forest,train_model,gate_68}.py, 35 tests; #132 (corrects the row count in
+    #124: 30 jump rows, not 90); #133 records the gate result (FAIL, version columns dropped); commits
+    `c9adebe` (docs #132), `fddd8a3` (code), `85c74f1` (docs #133)
+  - Stage 2 -- ml/evaluation/{phase14_report,plots}.py, matplotlib==3.11.2, 13 tests; #134; commits
+    `5bb81c5` (docs), `331034d` (code). Result on seed 44: accuracy 0.6305 (target NOT met)
+  - Accuracy improvement study -- decisions #135-#137 (pre-registered protocol, seed-45 validation set,
+    variants V0-V4, conditional plan C), commit `de1866e`; Stage 2b-1 improvement_study.py + 16 tests (#138);
+    result #139 (V4 selected on seed 45: 0.8845); Stage 2b-2 train_model --preset v4 + 10 tests (#140);
+    final seed-44 run once: accuracy 0.8689, recorded as #141
+  - Stage 3 -- app/gateway/ml_scoring.py, assess_risk(ml=...), pipeline/route wiring, conftest fixture,
+    29 tests (#142-#147); commits `f664cdd` (docs #147), `4d40810` (code)
+  - Stage 3b -- found by the smoke test: 24-hour window age limit (#148) and ML_SCORING_ENABLED (#149),
+    18 tests (#150); commit `9292191`
+  - Close-out -- smoke (real uvicorn, real model, DB query; user-verified) passed twice (before and after 3b);
+    this file. (Commit hashes of Stage 2b-1/2b-2 and of the docs commits #134-#141, #142-#146, #148-#150 were
+    not pasted to the assistant; see `git log`.)
+
 ## Current Repo State
-- Last verified commit: `af880bd` (Phase 13 Stage 2: read-only training export, the last code commit).
-  The last change to the GATEWAY/DB code is still `4e96b8d` (Phase 12 Stage 1); Phase 13 only added
-  files under backend/ml/ and tests/ (plus one .gitignore line).
+- Last verified commit: `9292191` (Phase 14 Stage 3b, the last code commit).
+  The Gateway code last changed in Phase 14 Stage 3 (`4d40810`) and Stage 3b (`9292191`): new
+  app/gateway/ml_scoring.py, small edits to gateway/risk.py, gateway/pipeline.py and api/gateway.py. No DB or
+  migration change in Phase 13 or Phase 14.
 "Docs-only commits (no backend/ changes) do not require a hash update here --
 this field tracks the last code-verified commit, not literal HEAD."
 
 - Planning version: Revision 6
-- Phase 1 through Phase 13 are complete.
+- Phase 1 through Phase 14 are complete.
 - Database: 11 tables. Migration e7c1a4b9d2f6 is the head (Phase 11: approval_requests renames
   approved_at -> decided_at, adds UNIQUE(request_id), state_snapshot JSON NOT NULL and
   revalidation Text NULL -- #81). Before it: d5b2f8a1c7e3 (Phase 10, #65, #66, #75), a8d41c7e5b92
   (audit columns, #32, #39). Phases 8 and 9 added no migration; Phase 11 Stage 2 added none.
-- Full suite: 526/526 passing after Phase 13 Stage 2 (user-verified, 149 s): 468 + 49 (Phase 13
+- Full suite: 647/647 passing after Phase 14 Stage 3b (user-verified, 162 s) = 526 + 121 Phase 14 tests:
+  tests/test_ml_training.py 35, test_ml_evaluation.py 13, test_ml_study.py 16, test_ml_final_model.py 10,
+  test_ml_scoring.py 29, test_ml_scoring_3b.py 18. Before that: 526/526 after Phase 13 Stage 2 (user-verified, 149 s): 468 + 49 (Phase 13
   Stage 1: tests/test_ml_features.py 15, test_ml_scenarios.py 17, test_ml_dataset_builder.py 17) + 9
   (Stage 2: tests/test_ml_train_export.py). Before that: 468/468 after Phase 12 Stage 1 (user-verified): 420 (Phase 1-11) + 48 new in
   tests/test_dashboard_api.py. No backend change after that commit. (Phase 11 detail: 327 (Phase 1-10) + 68 (Stage 1,
   tests/test_approval_logic.py) + 25 net (Stage 2: 26 new in tests/test_approval_flow.py + 1 new
   in test_gateway_risk_wiring.py, minus 1 removed Stage 1 test and 1 removed parametrize case).)
-- No migration in Phase 12 or Phase 13; the head is still e7c1a4b9d2f6 and there are still 11 tables.
-- `docs/decisions.md` has 123 entries (#1-#123; #90-#110 are Phase 12, #111-#123 are Phase 13).
+- No migration in Phases 12, 13 or 14; the head is still e7c1a4b9d2f6 and there are still 11 tables.
+- `docs/decisions.md` has 150 entries (#1-#150; #90-#110 Phase 12, #111-#123 Phase 13, #124-#150 Phase 14).
 - `npm run lint` (no errors) and `npm run build` (Next.js 16.3.6 Turbopack: compiled, TypeScript
   finished, static routes `/` and `/_not-found`) PASSED (user-verified, output pasted after `f5835d9`
   and again with the chat screen applied, before commit `a0c158e`).
@@ -134,6 +160,18 @@ this field tracks the last code-verified commit, not literal HEAD."
   bumped in the DB between request and approval) -> `revalidation_failed` naming the field, no MCP
   call, event `blocked`; admin self-approval 403, self-reject OK. report.sql tables agreed.
 
+- Phase 14 smoke (user-verified, real uvicorn + real V4 model, risk evidence read by DB query through the
+  UNTRACKED driver `D:\FYP\phase14_smoke.py`, outside the repo): identity junior_developer_1, reads only (rule
+  risk LOW), so every escalation is caused by ML alone. Run 1 (before Stage 3b): all 38 reads (8 spaced 0.5 s +
+  30 back to back) became APPROVAL_REQUIRED, even the FIRST read after weeks of idleness (score 0.6923, window of
+  events dated 2026-10-11 .. 2026-11-07) -> found the stale-window gap, fixed in #148. Fail-open check: with
+  model_meta.json renamed, a read was ALLOWED with ml=unavailable and a warning (the file was restored later).
+  Run 2 (after Stage 3b): requests 1-4 ALLOW with ml=short_window; 5-8 scored (0.5869, 0.6064, 0.6199, 0.6392,
+  MEDIUM/MEDIUM/HIGH/HIGH); the 30-read burst: 30 of 30 APPROVAL_REQUIRED, score saturated at 0.6392; first
+  request 930 ms (model load), others median 76.6 ms, max 129.7 ms client-side with HTTP; no Gateway response
+  showed a risk field or score; the server log showed exactly 4 /mcp/tools/execute calls (the 4 ALLOWs);
+  cleanup removed 38 rows. The script found no inconsistency (final = max(rule, ml) everywhere).
+
 ## INTERIM STATE (Phase 9 -> Phase 11) -- CLOSED in Phase 11; read before trusting OLD rows
 Risk is now ENFORCED (#78): LOW -> ALLOW, MEDIUM/HIGH or a policy approval flag -> APPROVAL_REQUIRED.
 Senior/admin production restart and rollback are no longer ALLOW; production deploy is no longer a
@@ -144,8 +182,91 @@ fail-closed BLOCK (#48 is retired). What still matters for evaluation data:
 - Phase 9-10 results for production state changes are superseded; do not read them as final.
 - Live behavior_events written before Phase 11 for approval-bound deploys are `blocked` (#69);
   they are not training data. Since Phase 11 such a request logs `pending` and is resolved later (#85).
-- ml_risk_level is STILL a fixed LOW stub with the marker "ml=stub" until Phase 14 (#59): rows before
-  Phase 14 are excluded from E2.
+- ml_risk_level was a fixed LOW stub ("ml=stub", #59) until Phase 14 Stage 3. Now (#145) the reasons carry one of
+  "ml=model" (scored; the ONLY valid ML evidence for E2), "ml=short_window", "ml=unavailable", "ml=error", or
+  "ml=stub" (old rows, tests, or ML_SCORING_ENABLED=off). Rows without "ml=model" are not ML evidence.
+
+## Phase 14 Summary (complete)
+Offline part (files under backend/ml/, nothing written to the DB) and one Gateway wiring (Stage 3). No migration.
+- #68 gate (#124, #132, #133): the version columns were tested on the 30 version_jump_deploy rows (seed 43,
+  p99 per model): with columns 6/30 = 0.20, without 3/30 = 0.10; rule was >= 0.80 and +0.30 -> FAIL. The model is
+  trained WITHOUT version_change_delta and version_delta_max_w5 (17 features). version_jump_deploy is NOT
+  reliably detected (5/30 episodes in the final run). The "90 rows" in #124 was wrong (corrected in #132).
+- Model code (#125, #126, #138, #140): ml/training/isolation_forest.py (library: fit, calibrate, score_to_level,
+  save/load with sha256 and sklearn-version checks, matrix_for_model with optional log1p), train_model.py
+  (--version-columns yes|no is required; --preset baseline|v4), gate_68.py. Anomaly score = -score_samples.
+  Thresholds = p98 (MEDIUM) and p99.5 (HIGH) of seed-43 held-out normal scores; labels never used for training.
+- Final model = V4 (#136, #139, #140): log1p on requests_10m, requests_60m, state_changes_60m, restarts_10m,
+  mean_gap_seconds_w5; 300 trees; max_samples = number of training rows (7294 = seed-42 DB rows + the normal files
+  of seeds 46, 47, 48, window_len == 5); thresholds MEDIUM 0.563462, HIGH 0.612322. File: 37,853,613 bytes
+  (36.1 MiB), load 0.23 s, ONE-row scoring median 21.7 ms, p95 31.9 ms (offline, without features or DB).
+  Files backend/ml/models/{isolation_forest.joblib,model_meta.json} are git-ignored; model_meta.json records
+  settings and the sha256 of the model and of every training CSV.
+- Data roles (#127, #135): seed 42 = training (DB export); seed 43 = thresholds; seed 45 = validation for the
+  variant choice; seeds 46-48 = extra normal training files (V4); seed 44 = the final test, run ONCE.
+- Improvement study on seed 45 (#139), ML-relevant accuracy: V0 0.6411, V1 (log1p) 0.6627, V2 (all rows, 300
+  trees) 0.7200, V3 (A+B) 0.7420, V4 (A+B+more normal data) 0.8845; only V4 passes; FPR 0.0275. Selected by the
+  pre-registered rule. Plan C (burst features, #137) was NOT needed and is NOT built.
+- FINAL RESULT on seed 44 (#141), ML-relevant view (1410 positives = ml_only + staged, 1786 normal): TP 1056,
+  FP 65, TN 1721, FN 354; accuracy 0.8689 (target > 0.75 MET), precision 0.9420, recall 0.7489, F1 0.8345,
+  FPR(MEDIUM+) 0.0364 (54 MEDIUM + 11 HIGH), FPR(HIGH) 0.0062. All rows (adds rule_catchable): accuracy 0.8584.
+  Baseline V0 (Stage 2): accuracy 0.6305, recall 0.1957, F1 0.3185, FPR 0.0263 (read_flood 0/900).
+  Episodes caught (rows flagged): read_flood 30/30 (775/900), row_alternation 30/30, staged_evading 30/30
+  (71/150), staged_catchable 30/30 (71/150), denial_run 30/30, restart_burst 30/30, deploy_rollback 26/30,
+  off_hours_deploy 14/30, version_jump_deploy 5/30.
+  Files for the thesis (git-ignored, copy them): backend/ml/data/generated/seed44/figures/ (metrics.json + 4 PNG:
+  confusion matrix, metrics comparison, score distribution, scenario detection) = V4; seed44/figures_v0_baseline/
+  = V0; seed45/study/variants.json = the study. The user checked the PNGs by eye; the assistant has not seen them.
+- Gateway wiring (#129, #142-#149): app/gateway/ml_scoring.py (MlScorer, MlAssessment, get_ml_scorer).
+  assess_risk(..., ml=None): None = old stub, so direct callers are unchanged. pipeline.evaluate(db, req, *,
+  ml_scorer=None, now=None) scores AFTER every Step 1 stage passed (a BLOCK is never scored) and passes the pipeline
+  start instant; handle_tool_request(db, mcp_client, req, ml_scorer=None); the route injects get_ml_scorer.
+  final = max(rule, ml) and decide_from_risk() are unchanged: ML MEDIUM/HIGH -> APPROVAL_REQUIRED, reads included.
+  Live window per identity (#55, #143): source='live' events only, the 4 newest events NOT older than 24 h (#148)
+  plus all events of the last 60 minutes (exactly 2 SELECTs), the current request counted as outcome `pending`;
+  window_len < 5 -> LOW + "ml=short_window". Reasons: ["ml_anomaly:medium"|"ml_anomaly:high"], "ml=model",
+  "ml_score=0.xxxx" (admin-only; no ML field in any Gateway response, #60, #79, #145). Fail-open for ML only (#144):
+  missing or damaged model -> LOW + "ml=unavailable" (load retried at most every 60 s), scoring error -> LOW +
+  "ml=error"; hard checks, policy and rules are untouched. ML_SCORING_ENABLED (#149, read per request; off values
+  0/false/no/off give the stub, any other value keeps ML on). tests/conftest.py has an autouse override that
+  keeps the stub in HTTP tests; tests that want ML override get_ml_scorer.
+- Reproduce (from backend/, venv active; the DB must hold the Phase 10 synthetic rows): `python -m
+  ml.data.dataset_builder --seed 43 --anchor 2026-10-11T00:00:00+00:00 --days 30` and the same for seeds 44-48 with
+  `--out ml/data/generated/seedN`; `python -m ml.data.train_export`; `python -m ml.training.train_model
+  --version-columns no --preset v4`; `python -m ml.evaluation.phase14_report` (seed 44); `python -m
+  ml.evaluation.improvement_study` (seed 45). The report refuses to run on the calibration, training or extra files.
+- Known limitations (state in the final report):
+  - Synthetic data written by us with the same feature schema (Section 23): every number is optimistic. The normal
+    data contains NO bursts (at most about 4 requests in 10 minutes) and no gaps longer than about 22 hours.
+  - FPR(MEDIUM+) 0.0364 on seed 44 is above the 0.03 ceiling used for the variant choice and the 0.02 design target
+    (0.0275 on seed 45): thresholds rest on 1878 rows. About 1 in 27 normal requests would need an approval.
+  - ANY burst above about 4 requests in 10 minutes is flagged, even by a human; scores saturate (values beyond the
+    training range all score 0.6392 in the smoke test), so a flood is detected but not ranked. Approval fatigue:
+    one user produced 34 pending approvals in about a minute. The pacing boundary is NOT measured (Phase 16 idea).
+  - version_jump_deploy (5/30) and off_hours_deploy (14/30) are weak; row-level recall on staged episodes is about
+    0.47-0.49 (the episode metric is lenient); denial_run and row_alternation contain easy denial signals (#114);
+    rule_catchable is by construction (#114).
+  - ML abstains for windows shorter than 5 (#128) and after more than 24 h of inactivity until 4 fresh events
+    exist (#148; a weekend is about 63 h): the first requests of a new or returning identity have no ML cover.
+  - Train/serve gaps: the current request is scored as `pending` (#143, #115); live `blocked` includes rejections;
+    live production restarts are `pending`; live windows come from source='live' rows only (#65).
+  - Fail-open: deleting, damaging or renaming the model file, or setting ML_SCORING_ENABLED=off, switches ML off
+    (visible marker + log line). joblib is pickle: a tampered file runs code on load; the sha256 check only catches
+    accidental damage, not an attacker who can write both files (#125).
+  - Cost: 37.9 MB model, 22 ms per scored row offline, plus 2 queries and the feature function per request. The
+    smoke latencies (median 76.6 ms flagged reads, 112-128 ms for ALLOWs that include the MCP call) are NOT
+    comparable and are NOT the ML cost: E3 must compare the SAME path with ML on and off (#149).
+  - The reason the gain came (more normal data + all-rows trees) is evidenced by the V0..V4 ladder, not by a
+    separate ablation of V4's parts [Likely].
+  - The assistant never ran code: every test, training run, report and smoke result above comes from the user's
+    runs. The assistant read the repo (clone) and built patches only.
+- Process notes: all decisions were written before the code that uses them, with the small-details decisions
+  (#132, #134, #138, #140, #147) committed first. Mistakes found and corrected: #124 said 90 jump rows (it is 30,
+  #132); the assistant's expected test counts were wrong twice (33/633 and 29/629 for Stage 3; the real numbers were
+  29 and 629); the first smoke run showed the stale-window gap (#148); model_meta.json was left renamed after the
+  fail-open check and had to be restored (check `dir backend\ml\models`). Untracked, outside the repo:
+  D:\FYP\phase14_smoke.py. Old untracked files in the repo root (mutation_checks*.py, phase10_smoke/,
+  phase11_smoke/) are not Phase 14 files.
 
 ## Phase 13 Summary (complete)
 Pure code under backend/ml/; nothing is written to the DB; no model is trained.
@@ -516,21 +637,17 @@ Agent reply text is not evidence; evaluation uses Gateway decisions and DB state
   chat example chips so they fit the viva user (#109); a server-side maximum message length for
   /api/chat (a backend change, needs its own decision).
 - Phase 13 items are CLOSED (#111-#123). Inference windows read source='live' only (#65).
-- Phase 14: FIRST TASK is the #68 gate: with version_jump_deploy rows, check that the Isolation Forest
-  SCORE moves (ablation with vs without the version columns, feature_columns(include_version=...)).
-  [Likely] it fails because normal deltas are 0 or 1 and sklearn splits inside the training range;
-  fallbacks (#68): jitter the normal deploy target to +1..+2 (regenerate the normal set) or drop the
-  feature. Train on window_len == 5 rows of train_features.csv (1828 rows) only. A live window shorter
-  than N = 5 may be incomplete because the hooks are fail-open (#70, #85): decide how the model scores
-  short windows. Check whether scikit-learn is in requirements.txt (a new dependency needs a decision).
-  Decide in Step 0 whether Phase 14 wires the model into assess_risk() (replacing the #59 stub) or Phase 15
-  does. Report rule-catchable and ML-only results separately (#114, #61); blocked/failed events are
-  almost absent from normal data, so denial-type anomalies are easy for the model.
+- Phase 14 items are CLOSED (#124-#150). Reuse: `ML_SCORING_ENABLED=off` gives the old stub path for demos
+  of earlier phases and for the rules-only side of E2.
 - Phase 15: do not designate production rollback as a BLOCK-class "irreversible" action (#54). NOTE:
   there are NO BLOCK-class rows yet (#78): every HIGH production action goes to APPROVAL_REQUIRED
-  today. Decide which, if any, become BLOCK (Section 11 Step 4, last row).
-- Phase 16: FREEZE `gateway/risk_constants.py` AND the `app/database/behavior.py` working-hours
-  constants (#67) -- a later change invalidates E2. Rewrite Demo 7 per #61 (one identity alternating
+  today. Decide which, if any, become BLOCK (Section 11 Step 4, last row). Any BLOCK-class row must be defined by
+  POLICY (tool x environment), never by the ML level alone; ML HIGH reaches APPROVAL_REQUIRED for a read today
+  (FPR 3.64%, saturated scores), so a rule where ML alone blocks would be harmful. Phase 15 also validates the
+  precedence: hard failures cannot be overridden by ML, and ML can only escalate (tests exist from Phases 8-14).
+- Phase 16: FREEZE `gateway/risk_constants.py`, the `app/database/behavior.py` working-hours
+  constants (#67), AND the ML side: the saved model, its thresholds (model_meta.json hash), WINDOW_MAX_AGE (24 h,
+  #148) and the 60 s retry -- a later change invalidates E2. Record the model sha256 in the evaluation manifest. Rewrite Demo 7 per #61 (one identity alternating
   across its two owned rows plus a separate denied attempt on a third service). Demo 4 now works as
   written (senior_developer_1 -> notification-service/production deploy -> admin approves); an admin's
   own production request cannot be approved (#82). E6 approve-then-execute trials (Section 25, target
@@ -540,34 +657,39 @@ Agent reply text is not evidence; evaluation uses Gateway decisions and DB state
 - Phase 16: replay the rule_catchable and staged_catchable sequences (anomalies_features.csv, #114, #121)
   through the REAL Gateway to prove they trigger S1/S2/S3/#57, and check that staged_evading and the
   ml_only types do NOT trigger any rule (the labels are by construction until then).
-- E3 (latency) must measure the Phase 9 history queries (reads 0, restart/deploy 3, rollback 4), the
+- E2 (Phase 17): use ONLY rows with "ml=model" (#145); report rule_catchable, ml_only and staged separately (#61,
+  #114); run the same traffic with ML on and off (ML_SCORING_ENABLED, #149). Windows need 5 fresh live events, so
+  warm up each identity before an E-run (#128, #148). Consider a pacing sweep (requests per 10 minutes vs
+  APPROVAL_REQUIRED rate) as a Phase 16 result: it gives the real FPR-versus-pacing boundary that is not measured.
+- E3 (latency) must measure the Phase 14 additions on the SAME path with ML on and off (2 queries + features +
+  about 22 ms scoring per request, first-request model load 0.23-0.9 s) as well as the Phase 9 history queries (reads 0, restart/deploy 3, rollback 4), the
   Phase 10 hook (two reloads + one INSERT + one COMMIT per logged request, #70, #77) AND the Phase 11
   additions: the three-row approval commit, the pending event, and approve = decision commit +
   revalidation queries + MCP + resolve.
 - Final report must state: #82 (admin self-approval), #84 (re-lookup, strict snapshot), #79 (no
   risk_level in responses), #55 (window key), #91 (admin-only dashboard), #95 (memory token), #102
   (provisional colours), #106 (risk bar shows a level), #109 (chat reply as plain text, no maximum
-  message length, server-side memory), #55 (window key), #114/#121 (rule_catchable is by construction;
+  message length, server-side memory), #55 (window key), #133/#139/#141 (gate FAIL, study ladder, final numbers, FPR above the
+  ceiling), #144/#125 (fail-open ML, pickle), #148 (24-hour window), the Phase 14 limitation list above, #114/#121 (rule_catchable is by construction;
   staged_evading deviation from Section 23), #115 (train/serve gaps), #113 (coarse FPR), the Section 23
   synthetic-data limitation, and the other known limitations listed above.
 - Full suite takes ~90-135 s locally. Likely argon2 hashing in `make_user`; not diagnosed. Optional:
   `pytest tests -q --durations=8`.
 
-## Next Task -- Phase 14
-Isolation Forest training and calibration (Section 27 Phase 14; Sections 10, 11 Step 2, 24, 25 E2; M4).
-Before coding: read Planning Sections 10, 11 (Step 2-3), 23, 24, 25 (E2) and decisions #59, #68, #112-#118,
-#120-#123; read ml/features/window_features.py and ml/data/{dataset_builder,train_export}.py. Step 0 first
-(decisions numbered #124 and up): the #68 gate, short windows, scikit-learn dependency, thresholds for
-ml_risk_level (two thresholds from held-out normal, Section 11 Step 2), where the model file lives, and
-whether the Gateway is wired now or in Phase 15. Write new decisions.md entries BEFORE the first line of
-code, for all of them including small details. Phase 14 adds no new phases. Any existing test that must
-change is listed and approved first. The Phase 14 backend baseline is 526/526 passing. To recreate the
-files: `python -m ml.data.dataset_builder --seed 43 --anchor 2026-10-11T00:00:00+00:00 --days 30` and
-`python -m ml.data.train_export` (from backend/).
+## Next Task -- Phase 15
+Decision thresholds and precedence validation (Section 27 Phase 15; Section 11 Steps 3-4; Sections 5, 30; M4/M2).
+Before coding: read Planning Sections 5, 11, 15, 27 (Phase 15), 30, 31 and decisions #53, #54, #78, #79, #82, #84,
+#129, #141-#149 and the Phase 14 Summary above; read gateway/decision.py, gateway/risk.py, gateway/ml_scoring.py,
+gateway/pipeline.py. Step 0 first (decisions numbered #151 and up): which HIGH actions map to APPROVAL_REQUIRED
+and which (if any) to BLOCK (policy-designated, never ML alone; production rollback never, #54); a precedence test
+matrix (hard check > policy-mandated approval > max(rule, ml) > decision); whether anything in the ML levels needs
+a different treatment (two thresholds both give APPROVAL_REQUIRED today; the FPR is 3.64%). Write new decisions.md
+entries BEFORE the first line of code, including small details. Phase 15 adds no new phases. Any existing test that
+must change is listed and approved first. The Phase 15 backend baseline is 647/647 passing.
 
 ## Important
-- Follow Planning Revision 6 and `docs/decisions.md` (123 entries).
-- Do not reorder, remove, or add phases. Do not redo Phase 1-13 unless asked.
+- Follow Planning Revision 6 and `docs/decisions.md` (150 entries).
+- Do not reorder, remove, or add phases. Do not redo Phase 1-14 unless asked.
 - Anything genuinely undecided mid-implementation gets a new decisions.md
   entry BEFORE code, not after.
   
