@@ -1976,3 +1976,19 @@ need approval, so a scorer that was never wired cannot make the test pass.
 Limitation: the 18 unit cases call max_level() and decide_from_risk() directly; only the Gateway cases
 exercise assess_risk() and the pipeline. The real model is not used.
 Status: new decision (implementation detail; no plan change).
+
+<!-- APPEND to docs/decisions.md, after #158. Written BEFORE the Stage 2 code (standing rule). -->
+
+## 159. Phase 15 Stage 2 -- Figure Details Left Open by #157
+Module backend/ml/evaluation/phase15_figures.py, CLI from backend/: python -m ml.evaluation.phase15_figures
+[--out DIR], default ml/data/generated/phase15/. Files: decision_precedence.png (18 cells, two 3x3 grids:
+approval flag off and on) and clean_request_matrix.png (30 cells: 5 tools x 3 roles x 2 environments).
+Data comes from decide_from_risk(), max_level(), SEED_POLICIES, TOOL_REGISTRY and the constants in
+gateway/risk.py. assess_risk() needs a DB session, so the module repeats its clean-request rule level
+(read = LOW; production state change = by sensitivity; approval flag = HIGH). Drift guard: a test compares
+all 30 cells with evaluate_policy() + assess_risk() + decide_from_risk() on the test DB.
+Importing app modules needs DATABASE_URL (backend/.env); the module runs no query.
+Tests: tests/test_phase15_figures.py, 6 test functions, none parametrized.
+Limitation: the matrix ASSUMES the user owns the service. No seeded junior owns a production row (#45), so
+those cells show policy behaviour, not a case the seed data can produce. The figure note says so.
+Status: new decision (implementation detail; no plan change).
