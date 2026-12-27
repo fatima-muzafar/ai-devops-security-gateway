@@ -1,9 +1,9 @@
 """
 Section 11 Step 4 decision mapping (decisions.md #78). Pure: no DB, no I/O.
 
-Step 1 hard failures never reach this function (they are BLOCKs earlier). There is no
-BLOCK-class yet: which HIGH production actions become BLOCK is a Phase 15 policy choice, and
-production rollback must never be one of them (#54).
+Step 1 hard failures never reach this function (they are BLOCKs earlier). No action is
+BLOCK-class (#151, #152), so this function never returns BLOCK. Production rollback must
+never become BLOCK-class (#54).
 """
 from app.database.enums import Decision, RiskLevel
 
