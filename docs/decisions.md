@@ -1905,3 +1905,60 @@ missing, a read was ALLOWED with ml=unavailable and a warning (fail-open verifie
 For the report: the bursts that the synthetic normal data never contains (more than about 4 requests in 10 min) are
 flagged even for a human; demos must pace requests or use ML_SCORING_ENABLED=off.
 Status: records a result; the 3b code follows after approval.
+
+<!-- APPEND to docs/decisions.md, after #150. Written BEFORE code (standing rule). -->
+
+## Phase 15 Decisions -- Decision Thresholds and Precedence Validation
+
+## 151. No Action Is BLOCK-Class (Section 11 Step 4, last row)
+The set of BLOCK-class (tool x environment x role) rows is EMPTY. BLOCK comes only from Step 1 hard checks.
+Why: the last row needs production AND irreversible/high-impact. Reads change nothing. Production rollback
+is excluded (#54). Production deploy carries the approval flag, which decide_from_risk() checks first, so a
+BLOCK row on it would never fire. Production restart reaches HIGH only through S2 or ML; S2 also counts
+failed staging calls (#56), so an MCP fault could block a production restart during an incident.
+Limitations (state in report): the last row of Step 4 is never used; an admin can approve a HIGH request
+by mistake.
+Status: new decision (allowed by the plan: the mapping is policy configuration).
+
+## 152. No Storage for BLOCK-Class Rows
+No constant, no policies column, no migration, no logic change. Only the old "Phase 15 will choose" comment
+in gateway/decision.py is updated. An empty list would be dead code (Section 31).
+Limitation: adding a BLOCK row later needs new code and its own decision.
+Status: new decision.
+
+## 153. Precedence and Thresholds Stay As They Are
+Order: Step 1 hard check -> policy approval flag -> max(rule, ml) -> mapping (LOW = ALLOW, MEDIUM or HIGH =
+APPROVAL_REQUIRED). ML thresholds are not retuned (frozen for Phase 16).
+Limitation: ML MEDIUM and ML HIGH give the same decision; the level is only information for the admin.
+Status: locked by plan (Sections 5, 11) and #78, #127.
+
+## 154. ML Escalation on Reads and Staging Actions Is Kept
+No change to the combination logic (Section 31, #129). Report text: after approval, the tool result goes to
+the APPROVER's response; the requester has no endpoint to fetch it (#83, #89) and can only ask again, which
+is scored again. So for a read, an ML false alarm denies that request its data. The seeded admin cannot
+approve their own flagged request (#82). Test-set FPR(MEDIUM+) was 0.0364 (#141).
+Status: locked by #129; limitation text is new.
+
+## 155. Version Snapshot Applies to Approved Reads Too
+gateway/revalidation.py checks the snapshot for ALL tools. #84's wording names the three state-changing
+tools; reads could not normally reach approval before ML was wired in. The code is kept (fails closed) and
+pinned by a test. This entry clarifies #84.
+Limitation: a deploy between request and approval rejects a harmless read.
+Status: new decision (records existing behaviour).
+
+## 156. Precedence Test Matrix (one new file: backend tests/test_precedence.py)
+(a) unit: rule 3 x ml 3 x flag 2 through max_level() and decide_from_risk(): 18 cases; 1 ALLOW, 17
+APPROVAL_REQUIRED, 0 BLOCK. (b) Gateway, ML forced HIGH, a BLOCK at authentication, tool, arguments,
+service, ownership, policy: 6 cases; ML not called, no risk row, no approval, no MCP. (c) production deploy
+with ML LOW and HIGH: 2 cases. (d) staging restart with ML MEDIUM and HIGH: 2 cases. (e) flagged read,
+version changes, approve: revalidation fails, no MCP: 1 case. Total 29 collected cases.
+Helpers may be imported from existing test files; no existing test is edited.
+Status: new decision.
+
+## 157. Two Thesis Figures (backend ml/evaluation/phase15_figures.py)
+(1) rule level x ML level x approval flag -> decision. (2) role x tool x environment for a clean request
+(owned row, no history, ML LOW): 19 ALLOW, 6 APPROVAL_REQUIRED, 5 BLOCK = 30 cells. Built from the real
+rules and seed matrix, never typed-in results. PNG output in backend/ml/data/generated/phase15/ (already
+git-ignored). The Gateway never imports this module. No DB query, no new dependency (#131).
+Limitation: the figures show design behaviour, not detection quality, and are not E1-E6 evidence.
+Status: new decision.
