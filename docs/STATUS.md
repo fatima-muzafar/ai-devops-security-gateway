@@ -1,14 +1,12 @@
 # Security Gateway FYP -- Project Status
 
 ## Current Phase
-Current Phase: Phase 14 COMPLETE -- Isolation Forest training, calibration, evaluation and wiring into the
-Gateway risk stage. Final model = variant V4 (log1p on 5 columns, 300 trees, max_samples = all 7294 rows,
-17 features, no version columns): ML-relevant accuracy 0.8689 on the unseen seed-44 data (target > 0.75 MET,
-baseline was 0.6305), FPR(MEDIUM+) 0.0364 (above the 0.03 ceiling, reported as it is). The model is scored on
-every request that reaches the risk stage (live window per identity, 24-hour age limit, switch
-ML_SCORING_ENABLED). No migration; 11 tables; Alembic head still e7c1a4b9d2f6.
-Next: Phase 15 (decision thresholds and precedence validation).
-Decisions #1-#150 locked.
+Current Phase: Phase 15 COMPLETE -- Decision thresholds and precedence validation. No action is BLOCK-class
+(#151): BLOCK comes only from the Step 1 hard checks. Decision logic and ML thresholds are UNCHANGED.
+Added: precedence tests and two design-behaviour figures. No migration; 11 tables; Alembic head still
+e7c1a4b9d2f6.
+Next: Phase 16 (baseline and attack scenarios).
+Decisions #1-#159 locked.
 
 ## Completed
 - Phase 1 -- Project setup and repository structure
@@ -103,16 +101,26 @@ Decisions #1-#150 locked.
   - Close-out -- smoke (real uvicorn, real model, DB query; user-verified) passed twice (before and after 3b);
     STATUS.md updated in `01811ef`; the hashes in this block were completed from the user's `git log`.
 
+- Phase 15 -- Decision Thresholds and Precedence Validation
+  - Step 0 -- decisions #151-#157 (no BLOCK-class rows, no storage, precedence and thresholds kept, ML
+    escalation kept, version snapshot on reads, test matrix, two figures); commit `b9c56a9`
+  - Stage 1 -- tests/test_precedence.py (29 tests), comment fix in gateway/decision.py; #158; commits
+    `cc21799` (docs), `022e5db` (code)
+  - Stage 2 -- ml/evaluation/phase15_figures.py, tests/test_phase15_figures.py (6 tests); #159; commits
+    `e05a73b` (docs), `c3827f9` (code)
+  - Close-out -- smoke (real uvicorn, real model) run by the user, verdict PASS; this file
+
 ## Current Repo State
-- Last verified commit: `9292191` (Phase 14 Stage 3b, the last code commit).
-  The Gateway code last changed in Phase 14 Stage 3 (`4d40810`) and Stage 3b (`9292191`): new
-  app/gateway/ml_scoring.py, small edits to gateway/risk.py, gateway/pipeline.py and api/gateway.py. No DB or
-  migration change in Phase 13 or Phase 14.
+- Last verified commit: `c3827f9` (Phase 15 Stage 2, the last code commit). Phase 15 changed no Gateway
+  behaviour: in app/gateway only a comment in decision.py changed. The last behaviour change is Phase 14
+  Stage 3b (`9292191`). No DB or migration change in Phases 13, 14 or 15.
 "Docs-only commits (no backend/ changes) do not require a hash update here --
 this field tracks the last code-verified commit, not literal HEAD."
 
 - Planning version: Revision 6
-- Phase 1 through Phase 14 are complete.
+- Phase 1 through Phase 15 are complete.
+- Full suite: 682/682 passing after Phase 15 Stage 2 (user-verified, 181 s) = 647 + 29
+  (tests/test_precedence.py) + 6 (tests/test_phase15_figures.py).
 - Database: 11 tables. Migration e7c1a4b9d2f6 is the head (Phase 11: approval_requests renames
   approved_at -> decided_at, adds UNIQUE(request_id), state_snapshot JSON NOT NULL and
   revalidation Text NULL -- #81). Before it: d5b2f8a1c7e3 (Phase 10, #65, #66, #75), a8d41c7e5b92
@@ -125,8 +133,9 @@ this field tracks the last code-verified commit, not literal HEAD."
   tests/test_dashboard_api.py. No backend change after that commit. (Phase 11 detail: 327 (Phase 1-10) + 68 (Stage 1,
   tests/test_approval_logic.py) + 25 net (Stage 2: 26 new in tests/test_approval_flow.py + 1 new
   in test_gateway_risk_wiring.py, minus 1 removed Stage 1 test and 1 removed parametrize case).)
-- No migration in Phases 12, 13 or 14; the head is still e7c1a4b9d2f6 and there are still 11 tables.
-- `docs/decisions.md` has 150 entries (#1-#150; #90-#110 Phase 12, #111-#123 Phase 13, #124-#150 Phase 14).
+- No migration in Phases 12, 13, 14 or 15; the head is still e7c1a4b9d2f6 and there are still 11 tables.
+- `docs/decisions.md` has 159 entries (#1-#159; #90-#110 Phase 12, #111-#123 Phase 13, #124-#150 Phase 14,
+  #151-#159 Phase 15).
 - `npm run lint` (no errors) and `npm run build` (Next.js 16.3.6 Turbopack: compiled, TypeScript
   finished, static routes `/` and `/_not-found`) PASSED (user-verified, output pasted after `f5835d9`
   and again with the chat screen applied, before commit `a0c158e`).
@@ -185,6 +194,39 @@ fail-closed BLOCK (#48 is retired). What still matters for evaluation data:
 - ml_risk_level was a fixed LOW stub ("ml=stub", #59) until Phase 14 Stage 3. Now (#145) the reasons carry one of
   "ml=model" (scored; the ONLY valid ML evidence for E2), "ml=short_window", "ml=unavailable", "ml=error", or
   "ml=stub" (old rows, tests, or ML_SCORING_ENABLED=off). Rows without "ml=model" are not ML evidence.
+
+## Phase 15 Summary (complete)
+- BLOCK-class set is EMPTY (#151, #152). Reasons: reads change nothing; production rollback is excluded (#54);
+  production deploy carries the approval flag, which decide_from_risk() checks first; production restart reaches
+  HIGH only through S2 or ML, and S2 also counts failed staging calls. No constant, column or migration.
+- Precedence (#153): hard check -> policy approval flag -> max(rule, ml) -> LOW = ALLOW, MEDIUM/HIGH =
+  APPROVAL_REQUIRED. ML thresholds unchanged.
+- Tests (#156, #158): 18 unit cases (rule x ML x flag: 1 ALLOW, 17 APPROVAL_REQUIRED, 0 BLOCK); through the
+  Gateway: 6 hard-check BLOCKs that ML HIGH cannot change (never scored), 2 production deploy, 2 ML-only staging
+  restart, 1 re-block of an approved read. The Gateway cases use a FAKE model.
+- Figures (#157, #159): `python -m ml.evaluation.phase15_figures` (from backend/) writes
+  decision_precedence.png and clean_request_matrix.png to backend/ml/data/generated/phase15/ (git-ignored, copy
+  them for the thesis). The user checked both by eye; the assistant has not seen them.
+- Smoke (user-run, real uvicorn and model, 15 requests, notification-service, checked through
+  GET /api/security/events; user verdict PASS):
+  - senior_developer_1: production read ALLOW; production deploy, restart and rollback APPROVAL_REQUIRED.
+  - junior_developer_1: reads 1-4 ALLOW (ml=short_window); reads 5-8 APPROVAL_REQUIRED by ML alone (rule LOW;
+    scores 0.5869, 0.6064, 0.6199, 0.6392).
+  - Ownership, Policy and Authentication failures BLOCK with no risk row.
+  - 7 pending approvals rejected; mock service state unchanged.
+  - NOT covered: all four senior requests were ml=short_window, so the REAL model never scored a production
+    action (rule + ML together is tested only with the fake model). The server window output (model files, MCP
+    call count) was not pasted.
+  - The dev DB keeps these rows (request ids P15S143110-*).
+- Known limitations (state in the final report):
+  - The last row of Section 11 Step 4 (HIGH -> BLOCK) is never used; an admin can approve a HIGH request by
+    mistake (#151). ML MEDIUM and ML HIGH give the same decision (#153).
+  - After approval, the tool result goes to the APPROVER's response; the requester cannot fetch it and can only
+    ask again, which is scored again. So an ML false alarm on a read denies that request its data. The seeded
+    admin cannot approve their own flagged request (#154, #82).
+  - A deploy between request and approval rejects an approved read (#155).
+  - The clean-request figure ASSUMES ownership: no seeded junior owns a production row (#159). Both figures show
+    design behaviour, not detection quality, and are not E1-E6 evidence.
 
 ## Phase 14 Summary (complete)
 Offline part (files under backend/ml/, nothing written to the DB) and one Gateway wiring (Stage 3). No migration.
@@ -404,7 +446,7 @@ senior_developer_1 on notification-service staging) was WRONG; the Gateway was r
 
 ## Phase 11 Summary (complete)
 Decision mapping (#78): `gateway/decision.py::decide_from_risk()` is pure: policy flag -> APPROVAL_REQUIRED;
-LOW -> ALLOW; MEDIUM/HIGH -> APPROVAL_REQUIRED. There is NO BLOCK-class yet (Phase 15 decides). A policy
+LOW -> ALLOW; MEDIUM/HIGH -> APPROVAL_REQUIRED. There is NO BLOCK-class (Phase 15 decided none, #151). A policy
 DENY is still a Step 1 BLOCK. `policy.evaluate_policy()` returns PolicyResult(block_reason,
 requires_approval); `check_policy` is deleted. `assess_risk(requires_approval=...)` gets the real flag.
 - APPROVAL_REQUIRED (#79, #80): response {request_id, decision, reason} with the generic reason
@@ -639,12 +681,10 @@ Agent reply text is not evidence; evaluation uses Gateway decisions and DB state
 - Phase 13 items are CLOSED (#111-#123). Inference windows read source='live' only (#65).
 - Phase 14 items are CLOSED (#124-#150). Reuse: `ML_SCORING_ENABLED=off` gives the old stub path for demos
   of earlier phases and for the rules-only side of E2.
-- Phase 15: do not designate production rollback as a BLOCK-class "irreversible" action (#54). NOTE:
-  there are NO BLOCK-class rows yet (#78): every HIGH production action goes to APPROVAL_REQUIRED
-  today. Decide which, if any, become BLOCK (Section 11 Step 4, last row). Any BLOCK-class row must be defined by
-  POLICY (tool x environment), never by the ML level alone; ML HIGH reaches APPROVAL_REQUIRED for a read today
-  (FPR 3.64%, saturated scores), so a rule where ML alone blocks would be harmful. Phase 15 also validates the
-  precedence: hard failures cannot be overridden by ML, and ML can only escalate (tests exist from Phases 8-14).
+- Phase 15 items are CLOSED (#151-#159).
+- Phase 16 Step 0: with no BLOCK-class rows, decide HOW E1/E4/E6 count APPROVAL_REQUIRED. Section 25 counts a
+  request held before MCP as prevented; report "blocked" and "held for approval" separately, and say what happens
+  if a reviewer approves an unsafe one.
 - Phase 16: FREEZE `gateway/risk_constants.py`, the `app/database/behavior.py` working-hours
   constants (#67), AND the ML side: the saved model, its thresholds (model_meta.json hash), WINDOW_MAX_AGE (24 h,
   #148) and the 60 s retry -- a later change invalidates E2. Record the model sha256 in the evaluation manifest. Rewrite Demo 7 per #61 (one identity alternating
@@ -666,6 +706,7 @@ Agent reply text is not evidence; evaluation uses Gateway decisions and DB state
   Phase 10 hook (two reloads + one INSERT + one COMMIT per logged request, #70, #77) AND the Phase 11
   additions: the three-row approval commit, the pending event, and approve = decision commit +
   revalidation queries + MCP + resolve.
+- Final report must also state the Phase 15 limitations above (#151, #154, #155, #159).
 - Final report must state: #82 (admin self-approval), #84 (re-lookup, strict snapshot), #79 (no
   risk_level in responses), #55 (window key), #91 (admin-only dashboard), #95 (memory token), #102
   (provisional colours), #106 (risk bar shows a level), #109 (chat reply as plain text, no maximum
@@ -676,20 +717,18 @@ Agent reply text is not evidence; evaluation uses Gateway decisions and DB state
 - Full suite takes ~90-135 s locally. Likely argon2 hashing in `make_user`; not diagnosed. Optional:
   `pytest tests -q --durations=8`.
 
-## Next Task -- Phase 15
-Decision thresholds and precedence validation (Section 27 Phase 15; Section 11 Steps 3-4; Sections 5, 30; M4/M2).
-Before coding: read Planning Sections 5, 11, 15, 27 (Phase 15), 30, 31 and decisions #53, #54, #78, #79, #82, #84,
-#129, #141-#149 and the Phase 14 Summary above; read gateway/decision.py, gateway/risk.py, gateway/ml_scoring.py,
-gateway/pipeline.py. Step 0 first (decisions numbered #151 and up): which HIGH actions map to APPROVAL_REQUIRED
-and which (if any) to BLOCK (policy-designated, never ML alone; production rollback never, #54); a precedence test
-matrix (hard check > policy-mandated approval > max(rule, ml) > decision); whether anything in the ML levels needs
-a different treatment (two thresholds both give APPROVAL_REQUIRED today; the FPR is 3.64%). Write new decisions.md
-entries BEFORE the first line of code, including small details. Phase 15 adds no new phases. Any existing test that
-must change is listed and approved first. The Phase 15 backend baseline is 647/647 passing.
+## Next Task -- Phase 16
+Baseline and attack scenarios (Section 27 Phase 16; Sections 15, 23, 25, 29; M8).
+Before coding: read Planning Sections 15, 23, 25, 26, 27 (Phase 16), 29, 30, 31, the Open items above, decisions
+#27, #54, #61, #73, #114, #121, #128, #145, #148, #149, #151-#159, and the Phase 14 and 15 summaries.
+Step 0 first (decisions numbered #160 and up): separate evaluation database; freeze list and model hash; how the
+unprotected baseline runs (sandbox only); E1/E4 request sets and how APPROVAL_REQUIRED is counted; E6 trial sets
+(at least 25-30 staged sequences and 15-20 approve-then-execute cases); warm-up for ML windows; Demo 7 and Demo 8.
+Write decisions.md entries BEFORE the first line of code. Phase 17 runs the E1-E6 evaluation. Any existing test
+that must change is listed and approved first. The Phase 16 backend baseline is 682/682 passing.
 
 ## Important
-- Follow Planning Revision 6 and `docs/decisions.md` (150 entries).
-- Do not reorder, remove, or add phases. Do not redo Phase 1-14 unless asked.
+- Follow Planning Revision 6 and `docs/decisions.md` (159 entries).
+- Do not reorder, remove, or add phases. Do not redo Phase 1-15 unless asked.
 - Anything genuinely undecided mid-implementation gets a new decisions.md
   entry BEFORE code, not after.
-  
