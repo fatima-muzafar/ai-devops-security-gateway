@@ -1962,3 +1962,17 @@ rules and seed matrix, never typed-in results. PNG output in backend/ml/data/gen
 git-ignored). The Gateway never imports this module. No DB query, no new dependency (#131).
 Limitation: the figures show design behaviour, not detection quality, and are not E1-E6 evidence.
 Status: new decision.
+
+<!-- APPEND to docs/decisions.md, after #157. Written BEFORE the Stage 1 code (standing rule). -->
+
+## 158. Phase 15 Stage 1 -- Test Details Left Open by #156
+File: tests/test_precedence.py at the repo root ("backend tests/" in #156 means these backend tests).
+It imports the fixture mlw, FakeModel, FakeMcp, CountingScorer, scorer_for and two helpers from
+tests/test_ml_scoring.py without editing it. Its own fixture adds a junior user who owns one staging service
+(for the Policy-stage case). Request ids start with "QA-P15-" and teardown deletes all of them, including
+authentication BLOCK rows. ML levels come from a fake model (thresholds 0.5 / 0.7; scores 0.1 LOW, 0.6
+MEDIUM, 0.9 HIGH). Each BLOCK case then sends one valid admin read as a control: it must be scored once and
+need approval, so a scorer that was never wired cannot make the test pass.
+Limitation: the 18 unit cases call max_level() and decide_from_risk() directly; only the Gateway cases
+exercise assess_risk() and the pipeline. The real model is not used.
+Status: new decision (implementation detail; no plan change).
