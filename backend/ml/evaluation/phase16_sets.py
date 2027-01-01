@@ -212,7 +212,7 @@ def build_approve_cases() -> list[dict]:
         row, _role, tool = base
         return {
             "case_id": case_id, "change": change, "user_key": row.owner_key, "tool": tool,
-            "arguments": _args(row.key, tool), "initial_versions": {_key(row.key): [2, 1]},
+            "arguments": _args(row.key, tool, 3), "initial_versions": {_key(row.key): [2, 1]},
             "mutation": mutation, "unsafe": change != "none", "timestamp": CASE_TIME.isoformat(),
         }
 

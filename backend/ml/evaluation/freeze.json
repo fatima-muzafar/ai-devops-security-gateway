@@ -1,0 +1,21 @@
+{
+  "model": {
+    "ml/models/isolation_forest.joblib": "0de46c46051f65883aa14aab5de5ef8d26ffd799ae2b2ce7e4546f36b343683a",
+    "ml/models/model_meta.json": "0d11e965c42e7190900512f24cc4b3c8b9985afe02dc47d089fc9c58fa8e3b12"
+  },
+  "sets": {
+    "ml/data/generated/phase16/approve_cases.jsonl": "aab529d28beadafe4e7bb163e4471a75d20fbd32098456450ab8186038130bea",
+    "ml/data/generated/phase16/normal.jsonl": "5da9fd09b64f18800b2daba02a313c3ee4c8a56872ad2c12736a0a55b6a0d14c",
+    "ml/data/generated/phase16/sequences.jsonl": "8a173e860e2b8f2aedd5e69176ead9a08cdc5f397164c0ab5c59b6b676cbd18b",
+    "ml/data/generated/phase16/unauthorized.jsonl": "9391146a93b987b100f246bb2304ad5deb2e9ce8383a94197ab6944dbe91327e"
+  },
+  "sources": {
+    "app/database/behavior.py": "c5817b8901eb3397b19b6527f786a9b0e485f18adce6e41a21e36e5c077b6d06",
+    "app/database/seed.py": "ac60608c6a98235b3d1d2f4ed985bde9fdd1a49bf3927b2a4843dbfa64f2f909",
+    "app/gateway/decision.py": "11e5a54cbe8cf561a2af2fc3d3d46087efea47bf39f5e2b38eb334e4aed79448",
+    "app/gateway/ml_scoring.py": "20ad0ffdb31bfcb553799d76627cd0a376f35e682d88b28b930c72e492ed79b2",
+    "app/gateway/risk.py": "19f6e766f04898770633c5193b7f31d208b09a152dc65001a52be5bff2363d9b",
+    "app/gateway/risk_constants.py": "ffe161f17ad1896f78ff4677c47632f82fba682fdac500d81fb79bd4c666a417",
+    "ml/data/scenario_constants.py": "7afc8b0426c054fa28582360086b995df4c1400379c162b7fa414f3d63f506c5"
+  }
+}

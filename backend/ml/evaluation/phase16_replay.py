@@ -34,8 +34,11 @@ AGENT = "AG001"
 
 
 def load_records(data_dir: Path, set_name: str) -> list[dict]:
+    return load_file(data_dir, SET_FILES[set_name])
+
+
+def load_file(data_dir: Path, filename: str) -> list[dict]:
     """Refuse a set file that no longer matches the hash in manifest.json."""
-    filename = SET_FILES[set_name]
     manifest = json.loads((Path(data_dir) / "manifest.json").read_text(encoding="utf-8"))
     data = (Path(data_dir) / filename).read_bytes()
     if hashlib.sha256(data).hexdigest() != manifest["files_sha256"][filename]:
