@@ -2147,3 +2147,18 @@ Status: implementation detail.
 Limitations: pipeline.py and other Gateway files are not frozen; the git commit of each Phase 17
 run must be recorded. Model and set files are checked only by the "check" command.
 Status: implementation detail.
+
+<!-- APPEND to docs/decisions.md, after #173. Phase 16 close-out. -->
+
+## 174. Phase 16 Rule Check of the Sequences (ML off, seed 49) and E2 Scope
+User-run on the real Gateway. Episodes where rules blocked or held at least one step:
+- deploy_rollback 30/30 and staged_catchable 30/30 (S1). denial_run 30/30 (repeated denials, S2).
+- restart_burst 30/30: S3 in 19 (staging); the other 11 are production restarts, held from step 1.
+- row_alternation 30/30: 90 production restarts held, 30 planned denials blocked. Labelled ml_only (#114),
+  but rules already catch every episode.
+- staged_evading 5/30 (production restart rule, no history rule).
+- off_hours_deploy, version_jump_deploy, read_flood: 0/30.
+Decision: sets and labels stay frozen. E2 counts ML gain only on episodes rules did not catch:
+25 staged_evading + 30 off_hours + 30 version_jump + 30 read_flood = 115. row_alternation is reported apart.
+Limitation: "held" an episode is not the same as stopping its harmful step; report both (#165).
+Status: records a result; narrows how #114 labels are used in E2.

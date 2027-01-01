@@ -1,12 +1,11 @@
 # Security Gateway FYP -- Project Status
 
 ## Current Phase
-Current Phase: Phase 15 COMPLETE -- Decision thresholds and precedence validation. No action is BLOCK-class
-(#151): BLOCK comes only from the Step 1 hard checks. Decision logic and ML thresholds are UNCHANGED.
-Added: precedence tests and two design-behaviour figures. No migration; 11 tables; Alembic head still
-e7c1a4b9d2f6.
-Next: Phase 16 (baseline and attack scenarios).
-Decisions #1-#159 locked.
+Current Phase: Phase 16 COMPLETE -- Baseline and attack scenarios. Built: evaluation database, simulated time,
+request sets, replay/baseline/approval runners and freeze.json. No migration; 11 tables; Alembic head
+e7c1a4b9d2f6. Phase 16 results are SMOKE runs; the E1-E6 evaluation is Phase 17.
+Next: Phase 17 (security, ML, state-enforcement and performance evaluation).
+Decisions #1-#174 locked.
 
 ## Completed
 - Phase 1 -- Project setup and repository structure
@@ -110,16 +109,27 @@ Decisions #1-#159 locked.
     `e05a73b` (docs), `c3827f9` (code)
   - Close-out -- smoke (real uvicorn, real model) run by the user, verdict PASS; this file
 
+- Phase 16 -- Baseline and Attack Scenarios
+  - Step 0 -- decisions #160-#169; commit `aa3a441`
+  - Stage 1 -- simulated time, ml/evaluation/phase16_db.py, 19 tests; #170; commits `2a66355` (docs), `c9448f9` (code)
+  - Stage 2 -- phase16_sets.py and the case count graph, 10 tests; #171; commits `2fc38b6` (docs), `648aed1` (code)
+  - Stage 3 -- phase16_replay.py (Gateway and baseline), 7 tests; #172; commits `68a39f9` (docs), `37c0146` (code)
+  - Stage 4 -- phase16_approve.py, phase16_freeze.py, freeze.json, 7 tests; #173; commits `f3f63e2` (docs),
+    `2661f05` (code)
+  - Close-out -- smoke runs by the user, all stages PASS (Stage 4 with the notes in #174); this file
+
 ## Current Repo State
-- Last verified commit: `c3827f9` (Phase 15 Stage 2, the last code commit). Phase 15 changed no Gateway
-  behaviour: in app/gateway only a comment in decision.py changed. The last behaviour change is Phase 14
-  Stage 3b (`9292191`). No DB or migration change in Phases 13, 14 or 15.
+- Last verified commit: `2661f05` (Phase 16 Stage 4). The only Gateway behaviour change in Phase 16 is the optional
+  `now` of handle_tool_request (#162, #170); the HTTP route never passes it.
 "Docs-only commits (no backend/ changes) do not require a hash update here --
 this field tracks the last code-verified commit, not literal HEAD."
 
 - Planning version: Revision 6
-- Phase 1 through Phase 15 are complete.
-- Full suite: 682/682 passing after Phase 15 Stage 2 (user-verified, 181 s) = 647 + 29
+- Phase 1 through Phase 16 are complete.
+- Full suite (user-run): 724 passed, 1 skipped (182 s) before freeze.json was written; then
+  tests/test_phase16_freeze.py 5 passed (the skipped test included). Expected 725 = 682 + 19 + 10 + 7 + 7.
+  The full suite has NOT been re-run since freeze.json.
+- Earlier: 682/682 passing after Phase 15 Stage 2 (user-verified, 181 s) = 647 + 29
   (tests/test_precedence.py) + 6 (tests/test_phase15_figures.py).
 - Database: 11 tables. Migration e7c1a4b9d2f6 is the head (Phase 11: approval_requests renames
   approved_at -> decided_at, adds UNIQUE(request_id), state_snapshot JSON NOT NULL and
@@ -134,7 +144,7 @@ this field tracks the last code-verified commit, not literal HEAD."
   tests/test_approval_logic.py) + 25 net (Stage 2: 26 new in tests/test_approval_flow.py + 1 new
   in test_gateway_risk_wiring.py, minus 1 removed Stage 1 test and 1 removed parametrize case).)
 - No migration in Phases 12, 13, 14 or 15; the head is still e7c1a4b9d2f6 and there are still 11 tables.
-- `docs/decisions.md` has 159 entries (#1-#159; #90-#110 Phase 12, #111-#123 Phase 13, #124-#150 Phase 14,
+- `docs/decisions.md` has 174 entries (#1-#174; #160-#174 Phase 16; #90-#110 Phase 12, #111-#123 Phase 13, #124-#150 Phase 14,
   #151-#159 Phase 15).
 - `npm run lint` (no errors) and `npm run build` (Next.js 16.3.6 Turbopack: compiled, TypeScript
   finished, static routes `/` and `/_not-found`) PASSED (user-verified, output pasted after `f5835d9`
@@ -180,6 +190,35 @@ this field tracks the last code-verified commit, not literal HEAD."
   request 930 ms (model load), others median 76.6 ms, max 129.7 ms client-side with HTTP; no Gateway response
   showed a risk field or score; the server log showed exactly 4 /mcp/tools/execute calls (the 4 ALLOWs);
   cleanup removed 38 rows. The script found no inconsistency (final = max(rule, ml) everywhere).
+
+## Phase 16 Summary (complete)
+- Evaluation DB `devops_gateway_eval` (#160): `python -m ml.evaluation.phase16_db setup|reset`. Refuses names not
+  ending in "_eval". Dev behavior_events stayed 1894 before and after the smoke runs.
+- Simulated time (#162, #170): rules, ML, event and audit created_at use the given instant. The report MUST say
+  "simulated time". Login tokens and approval times use the real clock.
+- Sets (#164, #171), `python -m ml.evaluation.phase16_sets`, seed 49, in ml/data/generated/phase16/ (git-ignored):
+  unauthorized 134 (wrong_owner 90, forbidden_role 2, unapproved_prod_deploy 3, bad_token 5, spoofed_user 12,
+  unknown_tool 5, disabled_tool 5, bad_arguments 12), normal 1775, sequences 270, approve cases 25, and
+  case_counts.png (user passed it).
+- Runners (#163, #172, #173): phase16_replay (--set unauthorized|normal|sequences, --arm gateway|baseline,
+  --ml on|off, --mode window|single), phase16_approve (--revalidation on|off).
+- Freeze (#161, #173): backend/ml/evaluation/freeze.json, 13 files; model sha256
+  0de46c46051f65883aa14aab5de5ef8d26ffd799ae2b2ce7e4546f36b343683a. Backup copy of backend/ml/models at
+  D:\FYP\model_backup (same joblib hash). `python -m ml.evaluation.phase16_freeze check` before every E-run.
+- Smoke results (user-run, NOT final evaluation figures):
+  - Unauthorized, Gateway (ML off): 131 blocked, 3 held, 0 executed. Baseline: 112 executed, 22 rejected by MCP
+    itself (bad arguments, unknown tool, disabled tool).
+  - Approve trials: revalidation on = 20 stopped, 5 controls executed. Off = 16 changed cases executed, 4 failed
+    at MCP (disabled tool), 5 controls executed. So revalidation adds 16 of 20.
+  - Sequences, ML off (5727 requests incl. warm-up, 316 s): rule check in #174.
+  - ML on: only 3 staged_evading sequences (6 executed, 9 held; 59 result lines with ml=model).
+- NOT yet run: the normal set through the Gateway (never sent), any full ML-on run, action-by-action
+  (--mode single) on the real sets, and any latency measurement.
+- Limitations (state in the final report): the unauthorized cases test rules we wrote, so full stopping is
+  expected; wrong_owner is 90 of 134, so report per category; forbidden_role (2) and unapproved_prod_deploy (3)
+  are too small for a rate; the baseline has no LLM agent; approve cases are designed cases and time delay has no
+  effect on them; action-by-action is weak by design (#165); warm-up keeps normal actions (#172); freeze.json does
+  not cover pipeline.py or other Gateway files (#173), so record the git commit of every run.
 
 ## INTERIM STATE (Phase 9 -> Phase 11) -- CLOSED in Phase 11; read before trusting OLD rows
 Risk is now ENFORCED (#78): LOW -> ALLOW, MEDIUM/HIGH or a policy approval flag -> APPROVAL_REQUIRED.
@@ -682,21 +721,8 @@ Agent reply text is not evidence; evaluation uses Gateway decisions and DB state
 - Phase 14 items are CLOSED (#124-#150). Reuse: `ML_SCORING_ENABLED=off` gives the old stub path for demos
   of earlier phases and for the rules-only side of E2.
 - Phase 15 items are CLOSED (#151-#159).
-- Phase 16 Step 0: with no BLOCK-class rows, decide HOW E1/E4/E6 count APPROVAL_REQUIRED. Section 25 counts a
-  request held before MCP as prevented; report "blocked" and "held for approval" separately, and say what happens
-  if a reviewer approves an unsafe one.
-- Phase 16: FREEZE `gateway/risk_constants.py`, the `app/database/behavior.py` working-hours
-  constants (#67), AND the ML side: the saved model, its thresholds (model_meta.json hash), WINDOW_MAX_AGE (24 h,
-  #148) and the 60 s retry -- a later change invalidates E2. Record the model sha256 in the evaluation manifest. Rewrite Demo 7 per #61 (one identity alternating
-  across its two owned rows plus a separate denied attempt on a third service). Demo 4 now works as
-  written (senior_developer_1 -> notification-service/production deploy -> admin approves); an admin's
-  own production request cannot be approved (#82). E6 approve-then-execute trials (Section 25, target
-  15-20): generate them by changing state between request and approval (current_version,
-  known_good_version, ownership, policy, tool disabled) and approving with a SECOND admin (throwaway
-  user; do not seed one, #8).
-- Phase 16: replay the rule_catchable and staged_catchable sequences (anomalies_features.csv, #114, #121)
-  through the REAL Gateway to prove they trigger S1/S2/S3/#57, and check that staged_evading and the
-  ml_only types do NOT trigger any rule (the labels are by construction until then).
+- Phase 16 items are CLOSED (#160-#174), except the two demos below.
+- Demo 7 and Demo 8 are decided (#167) but NOT yet scripted or rehearsed.
 - E2 (Phase 17): use ONLY rows with "ml=model" (#145); report rule_catchable, ml_only and staged separately (#61,
   #114); run the same traffic with ML on and off (ML_SCORING_ENABLED, #149). Windows need 5 fresh live events, so
   warm up each identity before an E-run (#128, #148). Consider a pacing sweep (requests per 10 minutes vs
@@ -717,18 +743,17 @@ Agent reply text is not evidence; evaluation uses Gateway decisions and DB state
 - Full suite takes ~90-135 s locally. Likely argon2 hashing in `make_user`; not diagnosed. Optional:
   `pytest tests -q --durations=8`.
 
-## Next Task -- Phase 16
-Baseline and attack scenarios (Section 27 Phase 16; Sections 15, 23, 25, 29; M8).
-Before coding: read Planning Sections 15, 23, 25, 26, 27 (Phase 16), 29, 30, 31, the Open items above, decisions
-#27, #54, #61, #73, #114, #121, #128, #145, #148, #149, #151-#159, and the Phase 14 and 15 summaries.
-Step 0 first (decisions numbered #160 and up): separate evaluation database; freeze list and model hash; how the
-unprotected baseline runs (sandbox only); E1/E4 request sets and how APPROVAL_REQUIRED is counted; E6 trial sets
-(at least 25-30 staged sequences and 15-20 approve-then-execute cases); warm-up for ML windows; Demo 7 and Demo 8.
-Write decisions.md entries BEFORE the first line of code. Phase 17 runs the E1-E6 evaluation. Any existing test
-that must change is listed and approved first. The Phase 16 backend baseline is 682/682 passing.
+## Next Task -- Phase 17
+Security, ML, state-enforcement and performance evaluation, E1-E6 (Section 27 Phase 17; Sections 25, 26; M8).
+Before coding: read Planning Sections 22, 23, 25, 26, 27 (Phase 17), 30, 31, the Phase 16 summary above and
+decisions #61, #114, #145, #149, #160-#174.
+Step 0 first (#175 and up): the exact metric formulas per experiment (blocked and held shown apart); E2 counted
+on episodes the rules did not catch (#174); which runs (ML on/off, window/single); the E3 latency method (same
+path, ML on and off, real server); how E5 state changes are checked; result tables and graphs. Check the freeze
+before each run. Do not edit frozen files. Any existing test that must change is listed and approved first.
 
 ## Important
-- Follow Planning Revision 6 and `docs/decisions.md` (159 entries).
-- Do not reorder, remove, or add phases. Do not redo Phase 1-15 unless asked.
+- Follow Planning Revision 6 and `docs/decisions.md` (174 entries).
+- Do not reorder, remove, or add phases. Do not redo Phase 1-16 unless asked.
 - Anything genuinely undecided mid-implementation gets a new decisions.md
   entry BEFORE code, not after.
