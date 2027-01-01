@@ -2084,3 +2084,18 @@ Real-time replay, a multi-step agent, an LLM in E1/E6 runs, a simulated reviewer
 single-action model, the pacing sweep.
 Why: Section 31; none is needed for the Phase 17 measurements.
 Status: approved.
+
+<!-- APPEND to docs/decisions.md, after #169. Written BEFORE the Stage 1 code (standing rule). -->
+
+## 170. Phase 16 Stage 1 -- Details Left Open by #160 and #162
+- The evaluation URL is DATABASE_URL (environment, else backend/.env) with only the database
+  name replaced by devops_gateway_eval. backend/.env is not changed.
+- seed() and reset_trial() check the name on the session they actually use.
+- reset_trial() deletes all history rows and restores versions, status, owners, tools, the
+  agent and policies. Users are kept.
+- handle_tool_request(now=...) rejects a time without a zone. With no `now`, the rules now get
+  the pipeline start instant too (before: their own clock read, microseconds later).
+- risk_assessments, approval and state-history timestamps stay on the real clock.
+- The seed and reset tests use a temporary SQLite file, so they cannot delete dev DB rows.
+Limitation: seed and reset on Postgres are checked only by the setup and reset commands.
+Status: implementation detail.
