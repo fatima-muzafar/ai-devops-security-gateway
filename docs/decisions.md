@@ -2116,3 +2116,19 @@ Status: implementation detail.
 - Approve cases use owned production state changes, held by rules alone (no ML needed).
 Limitation: forbidden_role (2) and unapproved_prod_deploy (3) are too small for a rate.
 Status: implementation detail.
+
+<!-- APPEND to docs/decisions.md, after #171. Written BEFORE the Stage 3 code (standing rule). -->
+
+## 172. Phase 16 Stage 3 -- Runners (details left open by #163-#165)
+- One module, ml/evaluation/phase16_replay.py, runs unauthorized, normal and sequences.
+- Resets: before each unauthorized case and each sequence; once for the whole normal set.
+- The runner makes its own JWT secret and MCP token for its process.
+- It refuses a set file that does not match manifest.json. With --ml on it stops if the model
+  cannot load, and marks the run invalid if any request had ml=unavailable or ml=error.
+- Results (one line per request) go to generated/phase16/results/. --only and --limit are for
+  smoke runs and change the file name.
+- No full ML-on run before freeze.json exists, so nothing is tuned on results.
+- Runner tests use a temporary SQLite database.
+Limitations: normal actions just before a sequence stay in its warm-up, so a rule can fire
+earlier than planned (report the first held step). SQLite tests are not a Postgres check.
+Status: implementation detail.
