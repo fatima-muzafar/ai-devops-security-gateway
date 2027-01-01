@@ -2132,3 +2132,18 @@ Status: implementation detail.
 Limitations: normal actions just before a sequence stay in its warm-up, so a rule can fire
 earlier than planned (report the first held step). SQLite tests are not a Postgres check.
 Status: implementation detail.
+
+<!-- APPEND to docs/decisions.md, after #172. Written BEFORE the Stage 4 code (standing rule). -->
+
+## 173. Phase 16 Stage 4 -- Approve Trials and Freeze (details left open by #161, #166)
+- phase16_approve.py approves in process through approvals.service and finish_decision, as the
+  API does. "Revalidation off" passes a function that always passes (an existing parameter).
+- Expected from the code: on = 20 stopped, 5 controls run. Off = 16 changed cases run, 4 fail
+  at MCP because the tool is disabled. So revalidation adds 16 of 20, not 20 of 20.
+- Fix to #171: approve deploy cases now deploy version 3 (2 was already the current version).
+- freeze.json also hashes gateway/risk.py and gateway/decision.py (adds to #161). Source files
+  are hashed with LF line ends. freeze.json is written once; rewriting needs --force.
+- The drift test checks source files only and is skipped until freeze.json exists.
+Limitations: pipeline.py and other Gateway files are not frozen; the git commit of each Phase 17
+run must be recorded. Model and set files are checked only by the "check" command.
+Status: implementation detail.
