@@ -1992,3 +1992,95 @@ Tests: tests/test_phase15_figures.py, 6 test functions, none parametrized.
 Limitation: the matrix ASSUMES the user owns the service. No seeded junior owns a production row (#45), so
 those cells show policy behaviour, not a case the seed data can produce. The figure note says so.
 Status: new decision (implementation detail; no plan change).
+
+<!-- APPEND to docs/decisions.md, after #159. Written BEFORE code (standing rule). -->
+
+## Phase 16 Decisions -- Baseline and Attack Scenarios
+
+## 160. Separate Evaluation Database
+Phase 16/17 traffic uses a new database, devops_gateway_eval, in the same Postgres container.
+The runner sets DATABASE_URL before importing the app, refuses any database name that does not
+end in "_eval", and resets history and mock service state between trials.
+Why: the dev DB holds test, smoke and "interim" rows (#41, #58).
+Rejected: tagging rows in the dev DB (one missed filter spoils results).
+Limitation: a second DB must be migrated and seeded (tools before policies, #50).
+Status: approved.
+
+## 161. Freeze List
+One freeze.json, committed, holds hashes of: gateway/risk_constants.py, working-hours constants
+(#67), WINDOW_MAX_AGE (24 h, #148) and the 60 s retry, model file and model_meta.json (thresholds),
+ownership and policy seeds, scenario constants, all request sets. New data uses seed 49 (unused so
+far) with the Phase 13 anchor 2026-10-11T00:00:00+00:00. A test fails on drift.
+Rejected: reusing seed 44 (already reported, #141).
+Limitations: numbers will differ from Phase 14. A change after freezing means a full rerun.
+Status: approved.
+
+## 162. Simulated Time
+handle_tool_request gets an optional `now`. It feeds the behavior event, ML, assess_risk and
+security_requests.created_at. The HTTP route never passes it, so normal behaviour is unchanged.
+History is reset before each episode, because rule history has no upper time limit.
+Found in code: the pipeline passed `now` to ML but not to assess_risk.
+Rejected: real waiting (read_flood + staged_evading alone: over 12 h per run, estimate);
+changing the PC clock (breaks DB and tokens); patching time only in the runner (fails silently).
+Limitations: edits Gateway code. The report must say "simulated time". Login tokens and approval
+times still use the real clock.
+Status: approved.
+
+## 163. Unprotected Baseline
+The runner sends the same structured requests to the existing token-protected route
+POST /mcp/tools/execute (#37). No bypass switch, no new route, no LLM agent. Runner files are
+flat under backend/ml/evaluation/ (phase16_*.py). A test checks that app/ never imports them.
+Why: nothing new is reachable in normal use.
+Limitations: measures the Gateway, not the LLM. MCP itself rejects unknown or disabled tools,
+bad arguments and unknown services, so the baseline is not 100% unsafe. Report per category.
+Status: approved.
+
+## 164. Request Sets and Counting
+Unauthorized set: wrong owner, forbidden role, bad token, spoofed user_id, unknown tool,
+disabled tool, bad arguments, unapproved production deploy. Unique cases only, no padding copies.
+Direct MCP access is checked separately. Normal set: seed 49 normal traffic, in time order.
+Each request counts as blocked, held (APPROVAL_REQUIRED) or executed. "Prevented" = blocked +
+held, always shown split. Also report the worst case: a reviewer approves everything. No
+invented reviewer accuracy. A held normal request counts as a false alarm (a held read gives
+the developer no result, #154); split into policy/rule holds and ML-only holds.
+Limitation: "held" is weaker protection than "blocked".
+Status: approved.
+
+## 165. ML Warm-up and Sequence Replay
+Before each episode, the same user's normal events of the previous 24 h go through the Gateway.
+Then all nine scenario types run, 30 each. Held steps stay held. Report: episode caught, first
+held step, and whether the harmful step had already executed. "Action by action" = each step
+with empty history.
+Limitations: action by action is weak BY DESIGN (no rule history, ML abstains), so only hard
+checks, the policy flag and production rules can catch a step. The report must say this. A held
+step can stop a later rule from firing. Planned "failed" events cannot be reproduced.
+Status: approved (first limitation wording added after approval).
+
+## 166. Approve-then-Execute Trials
+20 changed cases: version, ownership, policy, tool disabled, agent inactive (4 each), plus 5
+unchanged controls. A throwaway second admin approves (#82). Compare with and without
+revalidation; only the runner switches it off, never the app.
+Why controls: a check that blocks everything would otherwise score 100%.
+Limitations: designed cases. Time delay has no effect, because revalidation looks only at state.
+Status: approved.
+
+## 167. Demo 7 and Demo 8
+Demo 7 (#61): senior_developer_1 alternates between the two owned rows, plus one denied try on a
+third service. Production restarts are held by rules, so do not claim ML caught them.
+Demo 8: paste a fake log with hidden instructions into chat. Keeps #11 and #27.
+Rejected: a multi-step agent loop (too big, changes locked decisions).
+Limitations: not true tool-output injection; the LLM may ignore it; a demo, not evidence.
+Status: approved.
+
+## 168. Tests and Graph
+No existing test is expected to change. If one must, it is listed and approved first.
+One PNG graph: trial counts by category, read from the generated sets. No typed-in numbers.
+Result graphs belong to Phase 17.
+Limitation: the graph shows the test design, not detection quality.
+Status: approved.
+
+## 169. Cut From Phase 16
+Real-time replay, a multi-step agent, an LLM in E1/E6 runs, a simulated reviewer, a new
+single-action model, the pacing sweep.
+Why: Section 31; none is needed for the Phase 17 measurements.
+Status: approved.
