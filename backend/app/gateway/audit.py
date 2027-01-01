@@ -7,6 +7,8 @@ BEFORE any MCP call; then, on ALLOW only, one UPDATE of execution_status.
 A failed risk write rolls the audit row back too (HTTP 500, MCP not called, no trace of
 the request). Accepted limitation (#58): it fails closed.
 """
+from datetime import datetime
+
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -35,22 +37,23 @@ def _build_risk_row(req, verdict) -> RiskAssessment:
     )
 
 
-def record_decision(db: Session, req, verdict) -> None:
-    db.add(
-        SecurityRequest(
-            request_id=req.request_id,
-            user_id=verdict.user_id,
-            agent_id=verdict.agent_id,
-            service_id=verdict.service_id,
-            environment=verdict.environment,
-            tool_id=verdict.tool_id,
-            arguments=req.arguments,
-            raw_request=req.raw_request,
-            decision=verdict.decision,
-            reason=verdict.reason,
-            execution_status=ExecutionStatus.NOT_EXECUTED,
-        )
+def record_decision(db: Session, req, verdict, *, created_at: datetime | None = None) -> None:
+    row = SecurityRequest(
+        request_id=req.request_id,
+        user_id=verdict.user_id,
+        agent_id=verdict.agent_id,
+        service_id=verdict.service_id,
+        environment=verdict.environment,
+        tool_id=verdict.tool_id,
+        arguments=req.arguments,
+        raw_request=req.raw_request,
+        decision=verdict.decision,
+        reason=verdict.reason,
+        execution_status=ExecutionStatus.NOT_EXECUTED,
     )
+    if created_at is not None:  # #162: simulated time; otherwise the DB default
+        row.created_at = created_at
+    db.add(row)
     try:
         if verdict.risk is not None:
             db.add(_build_risk_row(req, verdict))

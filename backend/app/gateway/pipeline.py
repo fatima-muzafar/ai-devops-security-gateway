@@ -125,6 +125,7 @@ def evaluate(db: Session, req: GatewayRequest, *, ml_scorer=None, now: datetime 
         environment=args.environment,
         service_id=service.service_id,
         requires_approval=policy.requires_approval,
+        now=now,
         ml=ml,
     )
     decision = decide_from_risk(risk.final_risk_level, policy.requires_approval)
@@ -137,13 +138,18 @@ def evaluate(db: Session, req: GatewayRequest, *, ml_scorer=None, now: datetime 
     return Verdict(decision, None, risk=risk, requires_approval=policy.requires_approval, **resolved)
 
 
-def handle_tool_request(db: Session, mcp_client, req: GatewayRequest, ml_scorer=None) -> dict[str, Any]:
-    started_at = datetime.now(timezone.utc)  # #70: the event timestamp, captured at pipeline start
+def handle_tool_request(
+    db: Session, mcp_client, req: GatewayRequest, ml_scorer=None, *, now: datetime | None = None
+) -> dict[str, Any]:
+    # #162: `now` is simulated time for the Phase 16 runner. The HTTP route never passes it.
+    if now is not None and (now.tzinfo is None or now.utcoffset() is None):
+        raise ValueError("handle_tool_request requires a timezone-aware `now`.")
+    started_at = now or datetime.now(timezone.utc)  # #70: one instant for events, rules and ML
     verdict = evaluate(db, req, ml_scorer=ml_scorer, now=started_at)
 
     # One audit INSERT, committed BEFORE any MCP call (#35). A duplicate
     # request_id raises DuplicateRequestError here, before MCP is reachable.
-    audit.record_decision(db, req, verdict)
+    audit.record_decision(db, req, verdict, created_at=now)
 
     if verdict.decision is Decision.BLOCK:
         record_behavior_event(
