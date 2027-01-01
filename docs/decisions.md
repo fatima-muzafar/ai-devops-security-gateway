@@ -2099,3 +2099,20 @@ Status: approved.
 - The seed and reset tests use a temporary SQLite file, so they cannot delete dev DB rows.
 Limitation: seed and reset on Postgres are checked only by the setup and reset commands.
 Status: implementation detail.
+
+<!-- APPEND to docs/decisions.md, after #170. Written BEFORE the Stage 2 code (standing rule). -->
+
+## 171. Phase 16 Stage 2 -- Request Sets (details left open by #164-#166)
+- Module ml/evaluation/phase16_sets.py writes unauthorized, normal, sequences and approve_cases
+  (JSONL), manifest.json and case_counts.png to ml/data/generated/phase16/ (git-ignored).
+- Unauthorized: 134 unique cases: wrong_owner 90, forbidden_role 2, unapproved_prod_deploy 3,
+  bad_token 5, spoofed_user 12, unknown_tool 5, disabled_tool 5, bad_arguments 12.
+  Report PER CATEGORY: a pooled rate is mostly wrong_owner.
+- Normal: seed 49. Planned denials stay in and are marked unsafe (not false alarms if blocked).
+- Sequences: 270. Each carries its 24 h warm-up and the versions at warm-up start.
+- Harmful steps (assistant's judgement): restart 3 and 4; the rollback in deploy_rollback; the
+  restart after denial_run; the deploy in off_hours and version_jump; deploy and rollback in
+  staged. None for read_flood and row_alternation (episode and step detection only).
+- Approve cases use owned production state changes, held by rules alone (no ML needed).
+Limitation: forbidden_role (2) and unapproved_prod_deploy (3) are too small for a rate.
+Status: implementation detail.
